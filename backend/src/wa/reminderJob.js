@@ -39,7 +39,6 @@ async function runReminders() {
   }
 }
 
-// TESTING: once at 23:37 IST. Restore '*/10 18-22 * * *' after the test.
-cron.schedule('40 23 * * *', runReminders, { timezone: 'Asia/Kolkata' });
+cron.schedule('*/10 18-22 * * *', runReminders, { timezone: 'Asia/Kolkata' });
 
 module.exports = { runReminders };

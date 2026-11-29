@@ -243,7 +243,7 @@ describe('reminder job', () => {
   });
 
   test('evening before: runs 18:00–22:50 IST for tomorrow\'s appointments', async () => {
-    expect(require('node-cron').schedule).toHaveBeenCalledWith('37 23 * * *', runReminders, { timezone: 'Asia/Kolkata' });
+    expect(require('node-cron').schedule).toHaveBeenCalledWith('*/10 18-22 * * *', runReminders, { timezone: 'Asia/Kolkata' });
     db();
     await runReminders();
     expect(mockDb.callsTo('FROM dbo.appointments x')[0].target).toContain('x.appointment_date = CAST(DATEADD(DAY, 1, GETDATE()) AS DATE)');
