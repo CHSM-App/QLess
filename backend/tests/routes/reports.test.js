@@ -68,6 +68,10 @@ describe('POST /reports/summarize', () => {
     expect(res.status).toBe(201);
     expect(ai.summarizeReport).not.toHaveBeenCalled();
     expect(mockDb.callsTo('INSERT INTO medical_reports')[0].inputs).toMatchObject({ input_tokens: null, output_tokens: null });
+    // clinic side never reuses a pre-consult summary
+    const reuse = mockDb.callsTo('SELECT TOP 1 summary')[0];
+    expect(reuse.inputs.since).toBe('2026-11-30');
+    expect(reuse.target).toContain('created_at >= @since');
   });
 
   test('daily cap → 429 before upload or Claude', async () => {

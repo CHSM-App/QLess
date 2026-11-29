@@ -385,6 +385,18 @@ void dispose() {
     return avail.bookingMode == 1 || (avail.bookingMode == 3 && isToday);
   }
 
+  Future<void> _refresh() async {
+    final did = widget.doctor.doctorId;
+    if (did == null) return;
+    final cid = widget.doctor.clinicId ?? '';
+    await Future.wait([
+      ref.read(doctorsViewModelProvider.notifier).getDoctorAvailability(did, cid),
+      ref.read(doctorsViewModelProvider.notifier).getDoctorLeaveDates(did, cid),
+      ref.read(appointmentViewModelProvider.notifier).getBookedSlots(did, cid),
+      _fetchQueueEstimate(),
+    ]);
+  }
+
   Future<void> _fetchQueueEstimate() async {
     final did = widget.doctor.doctorId;
     if (did == null || !mounted) return;
@@ -641,7 +653,11 @@ void dispose() {
 
     return Scaffold(
       backgroundColor: Colors.white,
-      body: CustomScrollView(
+      body: RefreshIndicator(
+        color: kPrimary,
+        onRefresh: _refresh,
+        child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           _AppBar(
             doctor:       widget.doctor,
@@ -707,6 +723,7 @@ void dispose() {
               ),
             ),
         ],
+      ),
       ),
       bottomNavigationBar: canConfirm
           ? _ConfirmBar(

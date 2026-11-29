@@ -610,7 +610,11 @@ Widget _buildHeader() => Container(
   // ── Mobile / Tablet — single column ──────────────────────────────
   Widget _buildMobile(PatientPrescription rx) {
     final hp = _isTablet ? 20.0 : 14.0;
-    return ListView(
+    return RefreshIndicator(
+      color: kPrimary,
+      onRefresh: () => Future.wait([_fetchDetails(), _loadDoctorVisitNumbers()]),
+      child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.fromLTRB(hp, 14, hp, 30),
       children: [
         _patientBanner(rx),
@@ -634,6 +638,7 @@ Widget _buildHeader() => Container(
           _adviceCard(rx.advice!),
         ],
       ],
+    ),
     );
   }
 

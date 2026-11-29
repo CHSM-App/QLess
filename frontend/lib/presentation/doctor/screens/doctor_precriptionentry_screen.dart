@@ -17,6 +17,9 @@ import 'package:qless/presentation/doctor/providers/doctor_view_model_provider.d
 import 'package:qless/presentation/doctor/screens/doctor_prescription_history.dart';
 import 'package:qless/presentation/doctor/screens/add_medicine_page.dart';
 import 'package:qless/presentation/shared/providers/connectivity_notifier.dart';
+import 'package:qless/presentation/patient/screens/patient_prescription_list.dart' show PatientPrescription;
+import 'package:qless/presentation/patient/screens/print_prescription_screen.dart' show PatientPrescriptionPdfScreen;
+import 'package:shared_preferences/shared_preferences.dart';
 
 part 'prescription_med_demos.dart';
 
@@ -556,10 +559,15 @@ class _DrumPickerState extends State<_DrumPicker> {
 // ════════════════════════════════════════════════════════════════════
 //  _CompleteDropdown — split action button
 // ════════════════════════════════════════════════════════════════════
+/// How the doctor finishes a patient, picked in the popup above the button.
+enum _Finish { print, whatsapp, done }
+
 class _CompleteDropdown extends StatefulWidget {
-  final VoidCallback onNext;
-  final VoidCallback onBack;
-  const _CompleteDropdown({required this.onNext, required this.onBack});
+  final ValueChanged<_Finish> onNext;
+  final ValueChanged<_Finish> onBack;
+  /// Form check before the popup opens (shows its own error); false = stop.
+  final bool Function() canFinish;
+  const _CompleteDropdown({required this.onNext, required this.onBack, required this.canFinish});
 
   @override
   State<_CompleteDropdown> createState() => _CompleteDropdownState();
@@ -573,7 +581,26 @@ class _CompleteDropdownState extends State<_CompleteDropdown> {
     (icon: Icons.arrow_back_rounded,    label: 'Complete & Back'),
   ];
 
-  VoidCallback get _action => _selected == 0 ? widget.onNext : widget.onBack;
+  ValueChanged<_Finish> get _action => _selected == 0 ? widget.onNext : widget.onBack;
+
+  /// Small popup just above the button: Print · WhatsApp · Done.
+  Future<void> _askFinish(BuildContext buttonContext) async {
+    if (!widget.canFinish()) return;
+    final box = buttonContext.findRenderObject() as RenderBox;
+    final overlay = Overlay.of(buttonContext).context.findRenderObject() as RenderBox;
+    final topLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
+    const menuHeight = 64.0;
+    final choice = await showMenu<_Finish>(
+      context: buttonContext,
+      position: RelativeRect.fromLTRB(
+        topLeft.dx, topLeft.dy - menuHeight - 8,
+        overlay.size.width - topLeft.dx - box.size.width, overlay.size.height - topLeft.dy + 8),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      color: Colors.white,
+      items: [_FinishRow(height: menuHeight)],
+    );
+    if (choice != null) _action(choice);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -581,8 +608,8 @@ class _CompleteDropdownState extends State<_CompleteDropdown> {
     // Stretches to the bar's height so both halves line up with Skip & Next.
     return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Expanded(
-        child: ElevatedButton(
-          onPressed: _action,
+        child: Builder(builder: (buttonContext) => ElevatedButton(
+          onPressed: () => _askFinish(buttonContext),
           style: ElevatedButton.styleFrom(
             backgroundColor: kPrimary, foregroundColor: Colors.white, elevation: 0,
             shape: const RoundedRectangleBorder(borderRadius: BorderRadius.only(
@@ -598,7 +625,7 @@ class _CompleteDropdownState extends State<_CompleteDropdown> {
               Icon(opt.icon, size: 16),
             ]),
           ),
-        ),
+        )),
       ),
       Container(width: 1, color: Colors.white.withValues(alpha: 0.3)),
       PopupMenuButton<int>(
@@ -643,6 +670,43 @@ class _CompleteDropdownState extends State<_CompleteDropdown> {
       ]),
     );
   }
+}
+
+class _FinishRow extends PopupMenuEntry<_Finish> {
+  @override
+  final double height;
+  const _FinishRow({required this.height});
+
+  @override
+  bool represents(_Finish? value) => false;
+
+  @override
+  State<_FinishRow> createState() => _FinishRowState();
+}
+
+class _FinishRowState extends State<_FinishRow> {
+  Widget _btn(_Finish value, IconData icon, String label, Color color) => Expanded(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => Navigator.pop(context, value),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(icon, color: color, size: 22),
+            const SizedBox(height: 3),
+            Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: color)),
+          ]),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: widget.height,
+        width: 240,
+        child: Row(children: [
+          _btn(_Finish.print, Icons.print_rounded, 'Print', kPrimary),
+          _btn(_Finish.whatsapp, Icons.chat_rounded, 'WhatsApp', kGreenDark),
+          _btn(_Finish.done, Icons.check_circle_rounded, 'Done', kTextPrimary),
+        ]),
+      );
 }
 
 // ════════════════════════════════════════════════════════════════════
@@ -750,6 +814,7 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
     Future.microtask(() => ref.invalidate(clinicStockProvider(widget.clinicId)));
     _fetchPreviousVisits();
     FocusManager.instance.addListener(_onFocusChanged);
+    loadMedLayout().then((changed) { if (changed && mounted) setState(() {}); });
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -819,16 +884,14 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
     super.dispose();
   }
 
-  // ── Keep the focused text box near the top while the keyboard is up ──
+  // ── Keep the focused text box visible while the keyboard is up ──
   // One focus listener covers every field on the page. The scroll waits for
   // the keyboard to stop animating (didChangeMetrics fires every frame of
   // it); scrolling earlier gets clamped because the list hasn't shrunk yet.
+  // It moves the page only as far as needed — a box already in view stays put.
   Timer? _kbTimer;
 
-  /// Extra room under the list while the keyboard is open, so even the last
-  /// fields can be brought up to the top.
-  double get _listPadBottom => 110 +
-      (MediaQuery.viewInsetsOf(context).bottom > 0 ? MediaQuery.sizeOf(context).height * 0.5 : 0);
+  double get _listPadBottom => 110;
 
   void _onFocusChanged() {
     final kbOpen = View.of(context).viewInsets.bottom > 0;
@@ -864,10 +927,18 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
     // against the field's NEAREST viewport — the table's sideways scroller —
     // and applied that horizontal offset to the page, throwing the field down.
     final pos = s.position;
-    final dy = field.localToGlobal(Offset.zero, ancestor: list).dy;
-    final target = (pos.pixels + dy - pos.viewportDimension * 0.05)
-        .clamp(pos.minScrollExtent, pos.maxScrollExtent);
-    pos.animateTo(target, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+    final top = field.localToGlobal(Offset.zero, ancestor: list).dy;
+    final bottom = top + field.size.height;
+    const margin = 16.0;
+    // Smallest move that shows the whole box; none if it is already in view.
+    final double delta = top < margin
+        ? top - margin
+        : bottom > pos.viewportDimension - margin
+            ? bottom - (pos.viewportDimension - margin)
+            : 0;
+    if (delta == 0) return;
+    final target = (pos.pixels + delta).clamp(pos.minScrollExtent, pos.maxScrollExtent);
+    pos.animateTo(target, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
   }
   void _addMed() {
   setState(() => _meds.insert(0, MedicineEntry()));
@@ -1149,7 +1220,7 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
     return d.year == n.year && d.month == n.month && d.day == n.day;
   }
 
-  Future<void> _completePrescription() async {
+  Future<void> _completePrescription(_Finish finish) async {
     debugPrint('[RxDebug] _completePrescription: tapped, _isSubmitting=$_isSubmitting');
     if (_isSubmitting) { debugPrint('[RxDebug] _completePrescription: blocked, already submitting'); return; }
     final error = _validate();
@@ -1163,6 +1234,8 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
       final state = ref.read(prescriptionViewModelProvider);
       debugPrint('[RxDebug] _completePrescription: state.error=${state.error}');
       if (state.error != null) { _showSnack(state.error!, isError: true); return; }
+      await _afterSave(finish);
+      if (!mounted) return;
       await _handleNextPatient();
       debugPrint('[RxDebug] _completePrescription: _handleNextPatient returned');
     } finally {
@@ -1171,7 +1244,7 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
     }
   }
 
-  Future<void> _completeAndBack() async {
+  Future<void> _completeAndBack(_Finish finish) async {
     debugPrint('[RxDebug] _completeAndBack: tapped, _isSubmitting=$_isSubmitting');
     if (_isSubmitting) { debugPrint('[RxDebug] _completeAndBack: blocked, already submitting'); return; }
     final error = _validate();
@@ -1185,6 +1258,8 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
       final state = ref.read(prescriptionViewModelProvider);
       debugPrint('[RxDebug] _completeAndBack: state.error=${state.error}');
       if (state.error != null) { _showSnack(state.error!, isError: true); return; }
+      await _afterSave(finish);
+      if (!mounted) return;
       // Fire-and-forget online — don't let endSession block or unmount the
       // widget before pop. Offline it is a quick local write: wait for it, so
       // the home refresh after pop already sees the patient completed.
@@ -1209,6 +1284,34 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
       debugPrint('[RxDebug] _completeAndBack: finally, mounted=$mounted');
       if (mounted) setState(() => _isSubmitting = false);
     }
+  }
+
+  /// Print / WhatsApp after the prescription is saved; Done does nothing.
+  /// Both need the server, so offline they only say where to do it later.
+  Future<void> _afterSave(_Finish finish) async {
+    if (finish == _Finish.done) return;
+    if (!ref.read(connectivityNotifierProvider).isOnline) {
+      _showSnack(finish == _Finish.print
+          ? "Offline — print it later from the patient's history"
+          : "Offline — send it later from the patient's history", isError: true);
+      return;
+    }
+    final rxVm = ref.read(prescriptionViewModelProvider.notifier);
+    if (finish == _Finish.whatsapp) {
+      final err = await rxVm.sendWhatsApp(widget.appointmentId, 'prescription');
+      _showSnack(err ?? 'Prescription sent to ${widget.patientName} on WhatsApp', isError: err != null);
+      return;
+    }
+    await rxVm.appointmentWisePrescription(widget.appointmentId, doctorId: widget.doctorId);
+    final rows = ref.read(prescriptionViewModelProvider).appointmentWisePrescriptions;
+    if (rows == null || rows.isEmpty) {
+      _showSnack('Could not load the prescription to print', isError: true);
+      return;
+    }
+    final rx = PatientPrescription.fromFlatList(rows,
+        fallbackPatientId: widget.patientId, fallbackPatientName: widget.patientName);
+    // Moves on to the next patient once the print screen is closed.
+    await navigatorKey.currentState?.push(MaterialPageRoute(builder: (_) => PatientPrescriptionPdfScreen(prescription: rx)));
   }
 
   Future<void> _onSkip() async {
@@ -1722,14 +1825,12 @@ Widget build(BuildContext context) {
     return [switch (medLayoutDemo) {
       1 => MedTableDemo(meds: _meds, medicines: medicines, stock: stock, changed: changed),
       2 => MedChipsDemo(meds: _meds, medicines: medicines, stock: stock, changed: changed),
-      3 => MedWizardDemo(meds: _meds, medicines: medicines, stock: stock, changed: changed),
-      4 => MedGridDemo(meds: _meds, medicines: medicines, stock: stock, changed: changed),
-      _ => MedShorthandDemo(meds: _meds, medicines: medicines, stock: stock, changed: changed),
+      _ => MedWizardDemo(meds: _meds, medicines: medicines, stock: stock, changed: changed),
     }];
   }
 
   Widget _medicinesHeader() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    MedLayoutSwitcher(onChanged: (i) => setState(() => medLayoutDemo = i)),
+    MedLayoutSwitcher(onChanged: (i) => setState(() => saveMedLayout(i))),
     const SizedBox(height: 8),
     _medicinesHeaderRow(),
   ]);
@@ -1904,7 +2005,15 @@ List<Widget> _buildMedCards(List<Medicine> medicines) {
                     child: const SizedBox(height: 18, width: 18,
                         child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)),
                   )
-                : _CompleteDropdown(onNext: _completePrescription, onBack: _completeAndBack),
+                : _CompleteDropdown(
+                    onNext: _completePrescription,
+                    onBack: _completeAndBack,
+                    canFinish: () {
+                      final error = _validate();
+                      if (error != null) _showSnack(error, isError: true);
+                      return error == null;
+                    },
+                  ),
           ),
         ]),
         ),

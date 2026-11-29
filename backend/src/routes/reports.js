@@ -28,6 +28,8 @@ const router = express.Router();
 ownStaff(router);
 
 const REPORTS_DIR = path.join(require('../uploads'), 'reports');
+// Doctor-side AI output became a consult (src/ai.js) on this date.
+const CONSULT_SINCE = '2026-11-30';
 const EXT = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'application/pdf': '.pdf' };
 
 const num = (v) => (Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
@@ -164,10 +166,12 @@ router.post('/summarize', async (req, res, next) => {
     const fileHash = hash.digest('hex');
 
     // Same files uploaded before by the same side → reuse that summary, no Claude call.
+    // Clinic-side rows before CONSULT_SINCE hold the old summary, not a consult.
     const dup = await db.request().input('h', fileHash).input('d', c.doctorId || 0).input('uid', c.uid)
+      .input('since', CONSULT_SINCE)
       .query(`SELECT TOP 1 summary FROM medical_reports
               WHERE file_hash = @h AND file_names <> '[]' AND (
-                (@d <> 0 AND doctor_id = @d AND uploaded_by_role <> ${ROLE.PATIENT})
+                (@d <> 0 AND doctor_id = @d AND uploaded_by_role <> ${ROLE.PATIENT} AND created_at >= @since)
                 OR (@d = 0 AND uploaded_by_role = ${ROLE.PATIENT} AND uploaded_by_id = @uid))
               ORDER BY report_id DESC`);
     let summary = dup.recordset[0]?.summary;

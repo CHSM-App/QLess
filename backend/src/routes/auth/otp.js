@@ -7,7 +7,6 @@ const {
 	crypto,
 	db,
 	bcrypt,
-	axios,
 	log,
 	otpSql,
 	LOGIN_TICKET_TTL,
@@ -15,6 +14,8 @@ const {
 	otpVerifyLimiter,
 	normalizeMobile,
 } = require('./shared');
+const { deliverOtp } = require('../../whatsapp');
+const waConfig = require('../../wa/config');
 
 router.post('/send-otp', otpSendLimiter, async (req, res) => {
 	try {
@@ -49,19 +50,15 @@ router.post('/send-otp', otpSendLimiter, async (req, res) => {
 			});
 		}
 
-		const mobile_no_cc = `91${normalized}`;
-
-		// Dev fallback while the WhatsApp provider is down: OTP_TO_CONSOLE=1 in
-		// .env prints the code in the server terminal instead of sending it.
-		// Never in production — anyone reading the logs could sign in as anyone.
-		const otpToConsole = process.env.OTP_TO_CONSOLE === '1' && process.env.NODE_ENV !== 'production';
-
 		// ponytail: TEMPORARY while OTP delivery is broken — every number gets
 		// 123456 and nothing is sent, so anyone can sign in as anyone. Set
 		// FIXED_OTP= (empty) in .env to restore real OTPs, then delete this.
-		const fixedOtp = process.env.FIXED_OTP ?? '123456';
+		// WA_ENABLED=true (Meta Cloud API) means delivery works: no fixed code
+		// unless FIXED_OTP is set explicitly.
+		const waEnabled = waConfig.enabled();
+		const fixedOtp = process.env.FIXED_OTP ?? (waEnabled ? '' : '123456');
 
-		if (!fixedOtp && !otpToConsole && !process.env.WHATSAPP_API_TOKEN) {
+		if (!fixedOtp && !waEnabled && !process.env.WHATSAPP_API_TOKEN) {
 			return res.status(500).json({
 				status: 0,
 				message: 'WhatsApp API token not configured'
@@ -71,27 +68,18 @@ router.post('/send-otp', otpSendLimiter, async (req, res) => {
 		// ✅ Generate OTP
 		const otp = fixedOtp || crypto.randomInt(100000, 1000000).toString();
 
-		// ✅ Send WhatsApp OTP (or print it, see otpToConsole)
-		const waResponse = fixedOtp
-			? { data: { IsSuccess: true } }
-			: otpToConsole
-			? (console.log(`\n[OTP] ${normalized} → ${otp}\n`), { data: { IsSuccess: true } })
-			: await axios.post(
-				"https://api2.smsala.com/whatsapp/SendOtp",
-				{
-					PhoneNumber: mobile_no_cc,
-					OtpCode: otp,
-					ApiToken: process.env.WHATSAPP_API_TOKEN,
-					TemplateId: 463
-				}
-			);
-
-		if (!waResponse.data || waResponse.data.IsSuccess !== true) {
-			log.error('send-otp: WhatsApp provider refused: ' + JSON.stringify(waResponse.data).slice(0, 500));
-			return res.status(400).json({
-				status: 0,
-				message: 'Failed to send OTP via WhatsApp'
-			});
+		// ✅ Send WhatsApp OTP: Meta Cloud API, SMSala as fallback
+		// (src/whatsapp.js deliverOtp)
+		if (!fixedOtp) {
+			try {
+				await deliverOtp(normalized, otp);
+			} catch (err) {
+				log.error('send-otp: delivery failed: ' + err.message);
+				return res.status(400).json({
+					status: 0,
+					message: 'Failed to send OTP via WhatsApp'
+				});
+			}
 		}
 
 		// ✅ Hash OTP
@@ -102,6 +90,7 @@ router.post('/send-otp', otpSendLimiter, async (req, res) => {
 			.input('operation', 'send_otp')
 			.input('mobile_no', normalized)
 			.input('otp_hash', otp_hash)
+			.input('skip_limit', process.env.OTP_LIMITS_OFF === 'true')
 			.run(otpSql);
 
 		if (dbResult.recordset[0].status === 0) {

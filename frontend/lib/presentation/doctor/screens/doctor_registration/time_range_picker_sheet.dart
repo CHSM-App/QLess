@@ -120,7 +120,7 @@ class _TimeRangePickerSheetState extends State<_TimeRangePickerSheet> {
 class _SlotDurationPicker extends StatelessWidget {
   final int value;
   final ValueChanged<int> onChanged;
-  static const _opts = [10, 15, 20, 30, 45, 60];
+  static const _opts = [3, 5, 10, 15, 20, 30, 45, 60];
   const _SlotDurationPicker(
       {required this.value, required this.onChanged});
 

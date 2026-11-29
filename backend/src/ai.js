@@ -1,4 +1,6 @@
-// AI summaries of medical reports (routes/reports.js), via the Claude API.
+// AI on medical reports (routes/reports.js), via the Claude API: a short
+// consult for the doctor (impression, abnormal values, what to do next), a
+// plain summary for a patient's own upload.
 //
 // Kept cheap on purpose (ROLLBACK_AI_REPORTS.md has the full list): Haiku, no
 // thinking, small max_tokens, terse JSON schema, one call per report (the
@@ -49,16 +51,22 @@ const SCHEMA = {
   },
 };
 
-const SYSTEM = `You summarise medical/lab reports from photos or PDFs.
+const SYSTEM = `You read medical/lab reports from photos or PDFs.
 Rules: copy names, values, units and reference ranges exactly as printed; never guess or invent. Use "" for anything not on the report. report_date as YYYY-MM-DD if printed.
 Patient details: name, age, gender, phone/mobile (digits only), address, patient/registration/UHID number, referring doctor and lab/hospital name, exactly as printed.
-key_findings: every test result on the report, flag from its reference range (abnormal = outside range with no direction, or a positive/abnormal remark).
-overview: at most 80 words. notes: at most 3 short points.
+Flags come from each result's reference range (abnormal = outside range with no direction, or a positive/abnormal remark).
 If the pages are not a medical report, set report_type to "Not a medical report" and leave the rest empty.`;
 
+// What overview / key_findings / notes hold for each reader (same JSON shape,
+// so storage and the app are unchanged).
 const AUDIENCE = {
-  doctor: 'Reader: the treating doctor. Be clinical and concise; highlight abnormal values.',
-  patient: 'Reader: the patient. Use plain, calm language, no diagnosis; add a note to discuss the results with their doctor.',
+  doctor: `Reader: the treating doctor, who wants a quick consult on these results, not a summary. Be direct and brief: no disclaimers, no restating values, no textbook explanations.
+overview: your clinical impression in at most 2 short sentences (max 35 words) — what the results most likely point to.
+key_findings: ONLY the abnormal results; skip normal ones.
+notes: at most 4 points, each under 15 words, to help the doctor act: anything urgent first, then likely causes, what to check or ask, next tests, treatment to consider.`,
+  patient: `Reader: the patient. Use plain, calm language, no diagnosis.
+overview: at most 80 words. key_findings: every test result on the report.
+notes: at most 3 short points; one says to discuss the results with their doctor.`,
 };
 
 class AiError extends Error {

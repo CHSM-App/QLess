@@ -11,6 +11,7 @@ module.exports = {
     { name: 'operation', type: 'VARCHAR(20)', default: null },
     { name: 'mobile_no', type: 'VARCHAR(15)', default: null },
     { name: 'otp_hash', type: 'VARCHAR(255)', default: 'NULL' },
+    { name: 'skip_limit', type: 'BIT', default: '0' }, // OTP_LIMITS_OFF (rateLimit.js)
   ],
   ops: {
     send_otp: `
@@ -20,7 +21,7 @@ BEGIN
     IF @operation = 'send_otp'
     BEGIN
         -- Rate limit: max 3 OTP in last 10 min
-        IF (
+        IF @skip_limit = 0 AND (
             SELECT COUNT(*)
             FROM otp_verification
             WHERE mobile_no = @mobile_no
@@ -42,7 +43,7 @@ BEGIN
         VALUES (
             @mobile_no,
             @otp_hash,
-            DATEADD(MINUTE, 5, GETDATE()) -- 5 min expiry
+            DATEADD(MINUTE, 10, GETDATE()) -- 10 min expiry
         );
 
         SELECT 1 AS status, 'OTP sent successfully' AS message;

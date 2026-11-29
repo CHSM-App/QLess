@@ -1,20 +1,39 @@
-// DEMO: five alternative layouts for the prescription medicine section, so
+// DEMO: three alternative layouts for the prescription medicine section, so
 // doctors can try them side by side. Every layout edits the same
 // List<MedicineEntry>, so validation and saving are untouched. Delete this
 // file (and the switcher in _medicinesHeader) once one layout is chosen.
 part of 'doctor_precriptionentry_screen.dart';
 
-const kMedLayoutNames = ['Current', '1 · Table', '2 · Tap chips', '3 · Step by step', '4 · Quick grid', '5 · Shorthand'];
+/// Layout id → name, in the order the buttons show. Ids are what
+/// medLayoutDemo holds (0 = the original card list, see _medSection).
+const kMedLayouts = [(1, 'Table'), (2, 'Tap chips'), (3, 'Step by step'), (0, 'Cards')];
 
-/// Selected layout; top-level so it sticks while the doctor moves between patients.
-int medLayoutDemo = 0;
+/// Selected layout id; top-level so it sticks while the doctor moves between
+/// patients, and saved on the device so the next app start opens it too.
+int medLayoutDemo = 1;
+
+const _kLayoutPref = 'rx_med_layout';
+bool _layoutLoaded = false;
+bool _layoutPicked = false; // the doctor tapped one this run: a late load must not undo it
+
+/// Reads the saved layout once per app run. true = it changed the selection.
+Future<bool> loadMedLayout() async {
+  if (_layoutLoaded) return false;
+  _layoutLoaded = true;
+  final saved = (await SharedPreferences.getInstance()).getInt(_kLayoutPref);
+  if (_layoutPicked || saved == null || saved == medLayoutDemo || !kMedLayouts.any((l) => l.$1 == saved)) return false;
+  medLayoutDemo = saved;
+  return true;
+}
+
+void saveMedLayout(int id) {
+  medLayoutDemo = id;
+  _layoutPicked = true;
+  SharedPreferences.getInstance().then((p) => p.setInt(_kLayoutPref, id));
+}
 
 const _kDayChoices = [3, 5, 7, 10, 15, 30];
 const _kFoodChoices = ['After Food', 'Before Food', 'With Food', 'Empty Stomach', 'At Bedtime'];
-const _kFoodShort = {
-  'After Food': 'AF', 'Before Food': 'BF', 'With Food': 'WF',
-  'Empty Stomach': 'ES', 'At Bedtime': 'HS', 'As Directed': 'SOS',
-};
 const _kSlotNames = ['Morning', 'Afternoon', 'Night'];
 
 // ── Shared helpers ────────────────────────────────────────────────────
@@ -91,49 +110,6 @@ String _summary(MedicineEntry e) => [
       if (e.timing.isNotEmpty && e.type != MedicineType.lotions) e.timing,
     ].join('  ·  ');
 
-/// Parses paper-style shorthand like "1-0-1 5d AF". Unknown words are ignored.
-({String? dosage, String? duration, String? timing}) parseRxShorthand(String text) {
-  String? dosage, duration, timing;
-  const food = {
-    'AF': 'After Food', 'BF': 'Before Food', 'WF': 'With Food',
-    'ES': 'Empty Stomach', 'HS': 'At Bedtime', 'SOS': 'As Directed',
-  };
-  final tokens = text.trim().split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
-  for (var i = 0; i < tokens.length; i++) {
-    final t = tokens[i];
-    final up = t.toUpperCase();
-    if ('-'.allMatches(t).length == 2) {
-      dosage = t.toLowerCase();
-    } else if (food.containsKey(up)) {
-      timing = food[up];
-    } else {
-      // "5d", "2w", "1m", or "5 days" split over two tokens
-      var m = RegExp(r'^(\d+)(d|days?|w|wks?|weeks?|m|mon|months?)$', caseSensitive: false).firstMatch(t);
-      if (m == null && RegExp(r'^\d+$').hasMatch(t) && i + 1 < tokens.length) {
-        m = RegExp(r'^(\d+)(d|days?|w|wks?|weeks?|m|mon|months?)$', caseSensitive: false)
-            .firstMatch('$t${tokens[i + 1]}');
-        if (m != null) i++;
-      }
-      if (m != null) {
-        final n = m.group(1)!;
-        final u = m.group(2)!.toLowerCase();
-        final unit = u.startsWith('w') ? 'weeks' : u.startsWith('m') ? 'months' : 'days';
-        duration = '$n ${n == '1' ? unit.substring(0, unit.length - 1) : unit}';
-      }
-    }
-  }
-  return (dosage: dosage, duration: duration, timing: timing);
-}
-
-String _toShorthand(MedicineEntry e) {
-  final m = RegExp(r'^(\d+)\s*(\w)').firstMatch(e.duration);
-  return [
-    e.dosage,
-    if (m != null) '${m.group(1)}${m.group(2)!.toLowerCase()}',
-    if (_kFoodShort[e.timing] != null) _kFoodShort[e.timing]!,
-  ].join(' ');
-}
-
 BoxDecoration _box({Color? border, Color color = Colors.white}) => BoxDecoration(
       color: color,
       borderRadius: BorderRadius.circular(12),
@@ -152,16 +128,15 @@ class MedLayoutSwitcher extends StatelessWidget {
   Widget build(BuildContext context) => SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(children: [
-          const Text('Try layout: ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: kTextMuted)),
-          for (var i = 0; i < kMedLayoutNames.length; i++)
+          for (final (id, name) in kMedLayouts)
             Padding(
               padding: const EdgeInsets.only(right: 6),
               child: ChoiceChip(
-                label: Text(kMedLayoutNames[i]),
-                selected: medLayoutDemo == i,
-                onSelected: (_) => onChanged(i),
+                label: Text(name),
+                selected: medLayoutDemo == id,
+                onSelected: (_) => onChanged(id),
                 labelStyle: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600,
-                    color: medLayoutDemo == i ? Colors.white : kTextPrimary),
+                    color: medLayoutDemo == id ? Colors.white : kTextPrimary),
                 selectedColor: kPrimary,
                 backgroundColor: Colors.white,
                 showCheckmark: false,
@@ -173,24 +148,54 @@ class MedLayoutSwitcher extends StatelessWidget {
       );
 }
 
-/// Search-as-you-type medicine picker; clears itself after each pick.
-class _MedSearch extends StatelessWidget {
+/// Search-as-you-type medicine picker. The suggestion list opens on whichever
+/// side of the box has more room once the keyboard is up (up when the box
+/// sits low on the screen), so the page never has to scroll to make room.
+/// Suggestions appear from the first letter typed.
+class _MedSearch extends StatefulWidget {
   final List<Medicine> medicines;
   final Map<int, ClinicStockItem> stock;
   final ValueChanged<Medicine> onPicked;
   final String hint;
-  final bool dense;
+  final bool autofocus;
 
   const _MedSearch({
     super.key, required this.medicines, required this.stock, required this.onPicked,
-    this.hint = 'Type medicine name…', this.dense = false,
+    this.hint = 'Type medicine name…', this.autofocus = false,
   });
 
   @override
-  Widget build(BuildContext context) => Autocomplete<Medicine>(
+  State<_MedSearch> createState() => _MedSearchState();
+}
+
+class _MedSearchState extends State<_MedSearch> {
+  bool _up = false;
+  double _room = 260;
+
+  /// Room above / below the box, measured after the keyboard has settled.
+  void _measure(BuildContext fieldCtx) {
+    final box = fieldCtx.findRenderObject() as RenderBox?;
+    if (!mounted || box == null || !box.attached) return;
+    final mq = MediaQuery.of(context);
+    final top = box.localToGlobal(Offset.zero).dy;
+    final below = mq.size.height - mq.viewInsets.bottom - top - box.size.height;
+    final above = top - mq.padding.top;
+    final up = above > below;
+    final room = (up ? above : below) - 8;
+    if (up != _up || room != _room) setState(() { _up = up; _room = room; });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final medicines = widget.medicines, stock = widget.stock;
+    return Autocomplete<Medicine>(
+        optionsViewOpenDirection: _up ? OptionsViewOpenDirection.up : OptionsViewOpenDirection.down,
         displayStringForOption: (m) => m.medicineName ?? '',
         optionsBuilder: (v) {
           final q = v.text.trim().toLowerCase();
+          // Nothing until the doctor types: a list popping up on focus showed
+          // while the keyboard was still opening and the page was moving.
+          if (q.isEmpty) return const Iterable<Medicine>.empty();
           final list = medicines.where((m) => (m.medicineName ?? '').toLowerCase().contains(q)).toList()
             ..sort((a, b) {
               // names starting with the query first, then alphabetical
@@ -200,39 +205,40 @@ class _MedSearch extends StatelessWidget {
             });
           return list.take(40);
         },
-        onSelected: onPicked,
+        onSelected: widget.onPicked,
         fieldViewBuilder: (ctx, ctrl, focus, submit) => TextField(
           controller: ctrl,
           focusNode: focus,
+          autofocus: widget.autofocus,
+          // Measured on each keystroke, so the list's side is chosen with the
+          // keyboard and page already settled (it opens on the first letter).
+          onChanged: (_) { if (ctx.mounted) _measure(ctx); },
           onSubmitted: (_) => submit(),
           onTapOutside: (_) => focus.unfocus(),
-          style: TextStyle(fontSize: dense ? 13 : 14, fontWeight: FontWeight.w600, color: kTextPrimary),
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: kTextPrimary),
           decoration: InputDecoration(
             isDense: true,
-            hintText: hint,
+            hintText: widget.hint,
             hintStyle: const TextStyle(fontSize: 12.5, color: kTextMuted),
             prefixIcon: const Icon(Icons.search_rounded, color: kPrimary, size: 18),
             prefixIconConstraints: const BoxConstraints(minWidth: 36),
             filled: true,
             fillColor: kBg,
-            contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: dense ? 9 : 12),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: kBorder)),
             enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: kBorder)),
             focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: kPrimary, width: 1.5)),
           ),
         ),
         optionsViewBuilder: (ctx, select, options) => Align(
-          alignment: Alignment.topLeft,
+          alignment: _up ? Alignment.bottomLeft : Alignment.topLeft,
           child: Material(
             elevation: 4,
             borderRadius: BorderRadius.circular(10),
             child: ConstrainedBox(
-              // The popup lives in the full-screen overlay, which the keyboard
-              // doesn't shrink — size it to what is left above the keyboard.
-              constraints: BoxConstraints(
-                maxWidth: 340,
-                maxHeight: ((MediaQuery.sizeOf(ctx).height - MediaQuery.viewInsetsOf(ctx).bottom) * 0.45).clamp(120.0, 260.0),
-              ),
+              // Only the room on the chosen side (the keyboard is not
+              // part of it), so the list never hides under the keyboard.
+              constraints: BoxConstraints(maxWidth: 340, maxHeight: _room.clamp(120.0, 260.0)),
               child: ListView(
                 padding: EdgeInsets.zero,
                 shrinkWrap: true,
@@ -259,6 +265,7 @@ class _MedSearch extends StatelessWidget {
           ),
         ),
       );
+  }
 }
 
 /// Picks once, then the parent swaps in a new (empty) search.
@@ -267,9 +274,8 @@ class _ClearingSearch extends StatefulWidget {
   final Map<int, ClinicStockItem> stock;
   final ValueChanged<Medicine> onPicked;
   final String hint;
-  final bool dense;
   const _ClearingSearch({required this.medicines, required this.stock, required this.onPicked,
-      this.hint = 'Type medicine name…', this.dense = false});
+      this.hint = 'Type medicine name…'});
 
   @override
   State<_ClearingSearch> createState() => _ClearingSearchState();
@@ -280,7 +286,7 @@ class _ClearingSearchState extends State<_ClearingSearch> {
   @override
   Widget build(BuildContext context) => _MedSearch(
         key: ValueKey(_gen),
-        medicines: widget.medicines, stock: widget.stock, hint: widget.hint, dense: widget.dense,
+        medicines: widget.medicines, stock: widget.stock, hint: widget.hint,
         onPicked: (m) {
           widget.onPicked(m);
           setState(() => _gen++);
@@ -421,7 +427,18 @@ class _SupplyLine extends StatelessWidget {
   final MedicineEntry e;
   final Map<int, ClinicStockItem> stock;
   final VoidCallback changed;
-  const _SupplyLine({required this.e, required this.stock, required this.changed});
+  /// Qty as a button opening a number dialog instead of an inline text box (table rows).
+  final bool qtyDialog;
+  const _SupplyLine({required this.e, required this.stock, required this.changed, this.qtyDialog = false});
+
+  Future<void> _editQty(BuildContext context) async {
+    final v = await _askNumber(context, 'Quantity given', e.qtyGiven, decimal: true);
+    if (v == null) return;
+    e.qtyGiven = v;
+    e.qtyAuto = false;
+    e.hasError = false;
+    changed();
+  }
 
   void _set(String s) {
     e.source = s;
@@ -451,7 +468,12 @@ class _SupplyLine extends StatelessWidget {
       _pill('Clinic (${_fmtN(item.balance)})', e.fromClinic, () => _set('clinic'), fontSize: 11),
       const SizedBox(width: 5),
       _pill('Shop', !e.fromClinic, () => _set('outside'), fontSize: 11),
-      if (e.fromClinic) ...[const SizedBox(width: 6), _QtyBox(e: e, changed: changed)],
+      if (e.fromClinic) ...[
+        const SizedBox(width: 6),
+        qtyDialog
+            ? _pill('Qty ${e.qtyGiven.isEmpty ? '—' : e.qtyGiven}', false, () => _editQty(context), fontSize: 11)
+            : _QtyBox(e: e, changed: changed),
+      ],
     ]);
   }
 }
@@ -464,7 +486,10 @@ Widget _delBtn(VoidCallback onTap) => IconButton(
     );
 
 // ════════════════════════════════════════════════════════════════════
-//  1 · TABLE — spreadsheet rows, always one blank row at the bottom
+//  1 · TABLE — one row per medicine; type in the last row's Medicine cell
+//  to add one (the box scrolls itself up when tapped so
+//  its suggestions clear the keyboard). No text boxes in the rows: days, food are
+//  menus, qty / other days / changing the medicine open a small dialog.
 // ════════════════════════════════════════════════════════════════════
 class MedTableDemo extends StatelessWidget {
   final List<MedicineEntry> meds;
@@ -473,90 +498,155 @@ class MedTableDemo extends StatelessWidget {
   final VoidCallback changed;
   const MedTableDemo({super.key, required this.meds, required this.medicines, required this.stock, required this.changed});
 
-  static const _w = <double>[30, 190, 46, 46, 46, 64, 96, 240, 40];
+  /// Below this the table scrolls sideways instead of squeezing.
+  static const _minWidth = 720.0;
+  static const _fixed = {0: 30.0, 2: 50.0, 3: 50.0, 4: 50.0, 5: 72.0, 6: 108.0, 8: 40.0};
+  static const _flex = {1: 5, 7: 4}; // Medicine, Give from share the rest
   static const _head = ['#', 'Medicine', 'M', 'A', 'N', 'Days', 'Food', 'Give from', ''];
 
-  Widget _cell(int col, Widget child, {Color? bg}) => Container(
-        width: _w[col],
-        height: 50,
-        alignment: col == 1 || col == 7 ? Alignment.centerLeft : Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        decoration: BoxDecoration(color: bg, border: const Border(right: BorderSide(color: kBorder), bottom: BorderSide(color: kBorder))),
-        child: child,
-      );
+  Widget _cell(int col, Widget child, {Color? bg, double height = 52}) {
+    final box = Container(
+      height: height,
+      alignment: col == 1 || col == 7 ? Alignment.centerLeft : Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      decoration: BoxDecoration(color: bg, border: const Border(right: BorderSide(color: kBorder), bottom: BorderSide(color: kBorder))),
+      child: child,
+    );
+    return _flex[col] != null ? Expanded(flex: _flex[col]!, child: box) : SizedBox(width: _fixed[col], child: box);
+  }
 
-  Widget _slotCell(MedicineEntry e, int i) {
-    final v = _slots(e)[i];
-    return _SlotTapCell(e: e, slot: i, value: v, changed: changed);
+  Future<void> _changeMedicine(BuildContext context, MedicineEntry e) async {
+    final m = await showDialog<Medicine>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Pick medicine', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+        content: SizedBox(width: 360, child: _MedSearch(medicines: medicines, stock: stock, autofocus: true,
+            onPicked: (m) => Navigator.pop(ctx, m))),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel'))],
+      ),
+    );
+    if (m == null) return;
+    _demoPick(e, m, stock);
+    changed();
   }
 
   Widget _row(BuildContext context, int i) {
     final e = meds[i];
     final bg = e.hasError ? kRedLight : (i.isOdd ? kPrimaryLighter : Colors.white);
+    final days = _days(e);
     return Row(key: e.cardKey, children: [
       _cell(0, Text('${i + 1}', style: _tsSmall), bg: bg),
-      _cell(1, e.selectedName == null
-          ? _MedSearch(medicines: medicines, stock: stock, dense: true, hint: 'Medicine…',
-              onPicked: (m) { _demoPick(e, m, stock); changed(); })
-          : InkWell(
-              onTap: () { e.selectedName = null; e.medicineId = null; changed(); },
-              child: Row(children: [
-                Icon(e.type.icon, size: 14, color: e.type.color),
-                const SizedBox(width: 6),
-                Expanded(child: Text(e.selectedName!, style: _tsName.copyWith(fontSize: 12.5), maxLines: 2, overflow: TextOverflow.ellipsis)),
-              ]),
-            ), bg: bg),
-      for (var s = 0; s < 3; s++) _cell(2 + s, _slotCell(e, s), bg: bg),
-      _cell(5, _DaysCell(e: e, changed: changed), bg: bg),
-      _cell(6, PopupMenuButton<String>(
-        initialValue: e.timing,
-        onSelected: (v) { e.timing = v; changed(); },
-        itemBuilder: (_) => [for (final f in _kFoodChoices) PopupMenuItem(value: f, child: Text(f))],
-        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Flexible(child: Text(e.timing.replaceAll(' Food', ''), style: const TextStyle(fontSize: 12, color: kTextPrimary),
-              overflow: TextOverflow.ellipsis)),
-          const Icon(Icons.arrow_drop_down_rounded, size: 18, color: kTextMuted),
+      _cell(1, InkWell(
+        onTap: () => _changeMedicine(context, e),
+        child: Row(children: [
+          Icon(e.type.icon, size: 14, color: e.type.color),
+          const SizedBox(width: 6),
+          Expanded(child: Text(e.selectedName ?? 'Tap to pick medicine',
+              style: e.selectedName == null
+                  ? const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: kRedDark)
+                  : _tsName.copyWith(fontSize: 12.5),
+              maxLines: 2, overflow: TextOverflow.ellipsis)),
         ]),
+      ), bg: bg),
+      for (var s = 0; s < 3; s++) _cell(2 + s, _SlotTapCell(e: e, slot: s, value: _slots(e)[s], changed: changed), bg: bg),
+      _cell(5, _menuCell<int>(
+        label: days == null ? '—' : '$days d',
+        selected: days,
+        items: [for (final d in _kDayChoices) (d, '$d days'), (-1, 'Other…')],
+        onSelected: (d) async {
+          if (d == -1) {
+            final v = await _askNumber(context, 'Number of days', days?.toString() ?? '');
+            if (v == null) return;
+            d = int.tryParse(v) ?? 0;
+          }
+          _setDays(e, d > 0 ? d : null);
+          changed();
+        },
+      ), bg: bg),
+      _cell(6, _menuCell<String>(
+        label: e.timing.isEmpty ? '—' : e.timing.replaceAll(' Food', '').replaceAll('Empty Stomach', 'Empty st.'),
+        selected: e.timing,
+        items: [for (final f in _kFoodChoices) (f, f)],
+        onSelected: (v) { e.timing = v; changed(); },
       ), bg: bg),
       // scaleDown: a long stock count ("Clinic (1200)") must not overflow the cell
       _cell(7, FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
-          child: _SupplyLine(e: e, stock: stock, changed: changed)), bg: bg),
+          child: _SupplyLine(e: e, stock: stock, changed: changed, qtyDialog: true)), bg: bg),
       _cell(8, _delBtn(() { meds.removeAt(i); changed(); }), bg: bg),
     ]);
   }
 
   @override
-  Widget build(BuildContext context) => Container(
-        decoration: _box(),
-        clipBehavior: Clip.antiAlias,
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              for (var c = 0; c < _head.length; c++)
-                Container(
-                  width: _w[c], height: 34, alignment: c == 1 || c == 7 ? Alignment.centerLeft : Alignment.center,
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  decoration: const BoxDecoration(color: kBg, border: Border(right: BorderSide(color: kBorder), bottom: BorderSide(color: kDivider))),
-                  child: Text(_head[c], style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: kTextSecondary)),
-                ),
-            ]),
-            for (var i = 0; i < meds.length; i++) _row(context, i),
-            // The always-empty last row: picking a medicine here adds a row.
-            Row(children: [
-              _cell(0, const Icon(Icons.add_rounded, size: 16, color: kPrimary)),
-              _cell(1, _ClearingSearch(medicines: medicines, stock: stock, dense: true, hint: 'Add medicine…',
-                  onPicked: (m) { meds.add(_demoPick2(m, stock)); changed(); })),
-              Container(
-                width: _w.skip(2).reduce((a, b) => a + b), height: 50, alignment: Alignment.centerLeft,
-                padding: const EdgeInsets.only(left: 10),
-                decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: kBorder))),
-                child: const Text('Tap M / A / N to switch on-off · long-press for ½, 2…', style: TextStyle(fontSize: 11, color: kTextMuted)),
-              ),
-            ]),
-          ]),
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        LayoutBuilder(builder: (context, c) {
+          final width = c.maxWidth - 2 < _minWidth ? _minWidth : c.maxWidth - 2; // -2: the outer border
+          return Container(
+            decoration: _box(),
+            clipBehavior: Clip.antiAlias,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: SizedBox(width: width, child: Column(children: [
+                Row(children: [
+                  for (var col = 0; col < _head.length; col++)
+                    _cell(col, Text(_head[col], style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: kTextSecondary)),
+                        bg: kBg, height: 34),
+                ]),
+                for (var i = 0; i < meds.length; i++) _row(context, i),
+                // Last row: type in the Medicine cell to add (it scrolls itself
+                // up when tapped so the suggestions clear the keyboard).
+                Row(children: [
+                  _cell(0, const Icon(Icons.add_rounded, size: 16, color: kPrimary)),
+                  _cell(1, _ClearingSearch(medicines: medicines, stock: stock,
+                      hint: meds.isEmpty ? 'Type medicine name…' : 'Add medicine…',
+                      onPicked: (m) { meds.add(_demoPick2(m, stock)); changed(); })),
+                  for (var col = 2; col < _head.length; col++) _cell(col, const SizedBox.shrink()),
+                ]),
+              ])),
+            ),
+          );
+        }),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(2, 6, 2, 0),
+          child: Text('Tap M / A / N to switch on-off · long-press for ½, 2… · tap a name to change it',
+              style: TextStyle(fontSize: 11, color: kTextMuted)),
         ),
-      );
+      ]);
+}
+
+/// Table cell that opens a menu: "5 d ▾".
+Widget _menuCell<T>({required String label, required List<(T, String)> items, T? selected, required ValueChanged<T> onSelected}) =>
+    PopupMenuButton<T>(
+      initialValue: selected,
+      onSelected: onSelected,
+      itemBuilder: (_) => [for (final (v, text) in items) PopupMenuItem(value: v, height: 40, child: Text(text))],
+      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Flexible(child: Text(label, overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: kTextPrimary))),
+        const Icon(Icons.arrow_drop_down_rounded, size: 18, color: kTextMuted),
+      ]),
+    );
+
+/// Small number dialog (moves up with the keyboard). null = cancelled.
+Future<String?> _askNumber(BuildContext context, String title, String initial, {bool decimal = false}) {
+  final ctrl = TextEditingController(text: initial)
+    ..selection = TextSelection(baseOffset: 0, extentOffset: initial.length);
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+      content: TextField(
+        controller: ctrl,
+        autofocus: true,
+        keyboardType: decimal ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(decimal ? r'^\d{0,5}\.?\d{0,2}' : r'^\d{0,3}'))],
+        onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('OK')),
+      ],
+    ),
+  );
 }
 
 MedicineEntry _demoPick2(Medicine m, Map<int, ClinicStockItem> stock) {
@@ -601,38 +691,6 @@ class _SlotTapCell extends StatelessWidget {
       ),
     );
   }
-}
-
-class _DaysCell extends StatefulWidget {
-  final MedicineEntry e;
-  final VoidCallback changed;
-  const _DaysCell({required this.e, required this.changed});
-  @override
-  State<_DaysCell> createState() => _DaysCellState();
-}
-
-class _DaysCellState extends State<_DaysCell> {
-  late final _ctrl = TextEditingController(text: _days(widget.e)?.toString() ?? '');
-  @override
-  void didUpdateWidget(covariant _DaysCell old) {
-    super.didUpdateWidget(old);
-    final t = _days(widget.e)?.toString() ?? '';
-    if (_ctrl.text != t) _ctrl.text = t;
-  }
-
-  @override
-  void dispose() { _ctrl.dispose(); super.dispose(); }
-
-  @override
-  Widget build(BuildContext context) => TextField(
-        controller: _ctrl,
-        keyboardType: TextInputType.number,
-        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-        textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: kTextPrimary),
-        decoration: const InputDecoration(isDense: true, hintText: '—', border: InputBorder.none),
-        onChanged: (v) { _setDays(widget.e, int.tryParse(v)); widget.changed(); },
-      );
 }
 
 // ════════════════════════════════════════════════════════════════════
@@ -942,254 +1000,5 @@ class _InlineMedPickerState extends State<_InlineMedPicker> {
               ),
       ),
     ]);
-  }
-}
-
-// ════════════════════════════════════════════════════════════════════
-//  4 · QUICK GRID — tap a medicine button, sensible defaults filled in
-// ════════════════════════════════════════════════════════════════════
-class MedGridDemo extends StatefulWidget {
-  final List<MedicineEntry> meds;
-  final List<Medicine> medicines;
-  final Map<int, ClinicStockItem> stock;
-  final VoidCallback changed;
-  const MedGridDemo({super.key, required this.meds, required this.medicines, required this.stock, required this.changed});
-  @override
-  State<MedGridDemo> createState() => _MedGridDemoState();
-}
-
-class _MedGridDemoState extends State<MedGridDemo> {
-  String _q = '';
-
-  @override
-  Widget build(BuildContext context) {
-    final meds = widget.meds;
-    final q = _q.toLowerCase();
-    // In-stock medicines first: they are what this clinic usually gives.
-    final shown = widget.medicines.where((m) => (m.medicineName ?? '').toLowerCase().contains(q)).toList()
-      ..sort((a, b) {
-        final sa = (widget.stock[a.medicineId]?.balance ?? 0) > 0 ? 0 : 1;
-        final sb = (widget.stock[b.medicineId]?.balance ?? 0) > 0 ? 0 : 1;
-        return sa != sb ? sa - sb : (a.medicineName ?? '').toLowerCase().compareTo((b.medicineName ?? '').toLowerCase());
-      });
-
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      TextField(
-        onChanged: (v) => setState(() => _q = v),
-        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
-        decoration: InputDecoration(
-          isDense: true, hintText: 'Filter medicines…', filled: true, fillColor: kBg,
-          prefixIcon: const Icon(Icons.filter_list_rounded, size: 18, color: kPrimary),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: kBorder)),
-          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: kBorder)),
-        ),
-      ),
-      const SizedBox(height: 8),
-      ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 150),
-        child: SingleChildScrollView(child: Wrap(spacing: 6, runSpacing: 6, children: [
-          for (final m in shown.take(60))
-            Builder(builder: (_) {
-              final added = meds.any((e) => e.medicineId == m.medicineId);
-              return _pill(added ? '✓ ${m.medicineName}' : (m.medicineName ?? ''), added, () {
-                if (added) {
-                  meds.removeWhere((e) => e.medicineId == m.medicineId);
-                } else {
-                  meds.add(_demoPick2(m, widget.stock));
-                }
-                widget.changed();
-              });
-            }),
-        ])),
-      ),
-      const Padding(
-        padding: EdgeInsets.symmetric(vertical: 6),
-        child: Text('Tap a medicine to add it with 1-0-1 · 5 days · After food, then adjust below',
-            style: TextStyle(fontSize: 11, color: kTextMuted)),
-      ),
-      for (var i = 0; i < meds.length; i++) _row(i),
-    ]);
-  }
-
-  Widget _row(int i) {
-    final e = widget.meds[i];
-    final days = _days(e) ?? 0;
-    final changed = widget.changed;
-    return Container(
-      key: e.cardKey,
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.fromLTRB(10, 4, 2, 8),
-      decoration: _box(border: e.hasError ? kError : null),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(child: Text(e.selectedName ?? '—', style: _tsName, overflow: TextOverflow.ellipsis)),
-          _delBtn(() { widget.meds.removeAt(i); changed(); }),
-        ]),
-        Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: Row(children: [
-            Expanded(flex: 5, child: _slotRow(e, changed, compact: true, gap: 4)),
-            const SizedBox(width: 8),
-            // days stepper
-            _roundBtn(Icons.remove_rounded, () { _setDays(e, days > 1 ? days - 1 : null); changed(); }),
-            SizedBox(width: 44, child: Text(days == 0 ? '—' : '${days}d', textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: kTextPrimary))),
-            _roundBtn(Icons.add_rounded, () { _setDays(e, days + 1); changed(); }),
-            const SizedBox(width: 8),
-            if (e.type != MedicineType.lotions)
-              GestureDetector(
-                onTap: () { e.timing = e.timing == 'After Food' ? 'Before Food' : 'After Food'; changed(); },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                  decoration: BoxDecoration(color: kInfoLight, borderRadius: BorderRadius.circular(8)),
-                  child: Text(_kFoodShort[e.timing] ?? 'AF', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: kInfoDark)),
-                ),
-              ),
-          ]),
-        ),
-        if (e.medicineId != null && widget.stock[e.medicineId] != null)
-          Padding(padding: const EdgeInsets.only(top: 6), child: _SupplyLine(e: e, stock: widget.stock, changed: changed)),
-      ]),
-    );
-  }
-
-  Widget _roundBtn(IconData icon, VoidCallback onTap) => InkWell(
-        onTap: onTap,
-        customBorder: const CircleBorder(),
-        child: Container(
-          width: 28, height: 28,
-          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: kDivider)),
-          child: Icon(icon, size: 16, color: kTextSecondary),
-        ),
-      );
-}
-
-// ════════════════════════════════════════════════════════════════════
-//  5 · SHORTHAND — write it like on paper: "1-0-1 5d AF"
-// ════════════════════════════════════════════════════════════════════
-class MedShorthandDemo extends StatelessWidget {
-  final List<MedicineEntry> meds;
-  final List<Medicine> medicines;
-  final Map<int, ClinicStockItem> stock;
-  final VoidCallback changed;
-  const MedShorthandDemo({super.key, required this.meds, required this.medicines, required this.stock, required this.changed});
-
-  @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Container(
-          padding: const EdgeInsets.all(10),
-          decoration: _box(color: kPrimaryLighter, border: kPrimaryLight),
-          child: const Text(
-            'Write like on paper:  1-0-1  5d  AF\n'
-            'd / w / m = days / weeks / months  ·  AF BF WF = after / before / with food  ·  HS = bedtime  ·  ES = empty stomach  ·  SOS',
-            style: TextStyle(fontSize: 11.5, color: kTextSecondary, height: 1.5),
-          ),
-        ),
-        const SizedBox(height: 10),
-        for (var i = 0; i < meds.length; i++)
-          _ShorthandRow(key: ObjectKey(meds[i]), index: i, e: meds[i], stock: stock, changed: changed,
-              onDelete: () { meds.removeAt(i); changed(); }),
-        _ClearingSearch(medicines: medicines, stock: stock, hint: 'Type to add a medicine…',
-            onPicked: (m) { meds.add(_demoPick2(m, stock)); changed(); }),
-      ]);
-}
-
-class _ShorthandRow extends StatefulWidget {
-  final int index;
-  final MedicineEntry e;
-  final Map<int, ClinicStockItem> stock;
-  final VoidCallback changed;
-  final VoidCallback onDelete;
-  const _ShorthandRow({super.key, required this.index, required this.e, required this.stock, required this.changed, required this.onDelete});
-  @override
-  State<_ShorthandRow> createState() => _ShorthandRowState();
-}
-
-class _ShorthandRowState extends State<_ShorthandRow> {
-  late final _ctrl = TextEditingController(text: _toShorthand(widget.e));
-  static const _quick = ['1-0-1', '1-1-1', '1-0-0', '0-0-1', '3d', '5d', '7d', 'AF', 'BF', 'HS'];
-
-  @override
-  void dispose() { _ctrl.dispose(); super.dispose(); }
-
-  void _apply(String text) {
-    final r = parseRxShorthand(text);
-    final e = widget.e;
-    if (r.dosage != null) {
-      e.dosage = r.dosage!;
-      e.frequency = _slots(e).map((s) => s == '0' ? '0' : '1').join('-');
-    }
-    e.duration = r.duration ?? '';
-    if (r.timing != null) e.timing = r.timing!;
-    _demoQty(e);
-    widget.changed();
-  }
-
-  /// Tap a quick token: replace the same kind of token, or append it.
-  void _insert(String tok) {
-    final parts = _ctrl.text.trim().split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
-    bool sameKind(String t) => tok.contains('-') ? t.contains('-')
-        : RegExp(r'^\d').hasMatch(tok) ? RegExp(r'^\d+[a-z]', caseSensitive: false).hasMatch(t) && !t.contains('-')
-        : _kFoodShort.containsValue(t.toUpperCase());
-    final i = parts.indexWhere(sameKind);
-    if (i >= 0) { parts[i] = tok; } else { parts.add(tok); }
-    _ctrl.text = parts.join(' ');
-    _apply(_ctrl.text);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final e = widget.e;
-    final r = parseRxShorthand(_ctrl.text);
-    final s = _slots(e);
-    final readBack = [
-      for (var i = 0; i < 3; i++) if (s[i] != '0') '${_kSlotNames[i]} ${s[i]}',
-      r.duration ?? 'days?',
-      if (e.type != MedicineType.lotions) e.timing,
-    ].join(' · ');
-    return Container(
-      key: e.cardKey,
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.fromLTRB(12, 4, 4, 10),
-      decoration: _box(border: e.hasError ? kError : null),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Text('${widget.index + 1}. ', style: _tsName),
-          Expanded(child: Text(e.selectedName ?? '—', style: _tsName, overflow: TextOverflow.ellipsis)),
-          _delBtn(widget.onDelete),
-        ]),
-        Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            TextField(
-              controller: _ctrl,
-              onChanged: (v) { _apply(v); setState(() {}); },
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: 1, color: kTextPrimary, fontFamily: 'monospace'),
-              decoration: InputDecoration(
-                isDense: true, hintText: '1-0-1 5d AF',
-                filled: true, fillColor: kBg,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: kBorder)),
-                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: kBorder)),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(readBack, style: TextStyle(fontSize: 11.5, color: r.duration == null ? kAmberDark : kGreenDark, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 6),
-            Wrap(spacing: 5, runSpacing: 5, children: [
-              for (final t in _quick) GestureDetector(
-                onTap: () => setState(() => _insert(t)),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(color: kBg, borderRadius: BorderRadius.circular(6), border: Border.all(color: kDivider)),
-                  child: Text(t, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: kTextSecondary)),
-                ),
-              ),
-            ]),
-            if (e.medicineId != null && widget.stock[e.medicineId] != null)
-              Padding(padding: const EdgeInsets.only(top: 8), child: _SupplyLine(e: e, stock: widget.stock, changed: widget.changed)),
-          ]),
-        ),
-      ]),
-    );
   }
 }

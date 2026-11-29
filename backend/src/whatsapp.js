@@ -18,11 +18,6 @@ function indianMobile(raw) {
 
 /** Throws when the provider is not set up or refuses; resolves when sent. */
 async function sendWhatsAppTemplate(mobile10, templateId, params) {
-  // Dev: OTP_TO_CONSOLE=1 prints instead of sending, like the OTP route.
-  if (process.env.OTP_TO_CONSOLE === '1' && process.env.NODE_ENV !== 'production') {
-    console.log(`\n[WhatsApp] ${mobile10} template ${templateId} → ${JSON.stringify(params)}\n`);
-    return;
-  }
   const url = process.env.WHATSAPP_TEMPLATE_URL;
   if (!url || !templateId || !process.env.WHATSAPP_API_TOKEN) {
     throw new Error('WhatsApp messaging is not configured');
@@ -41,4 +36,32 @@ async function sendWhatsAppTemplate(mobile10, templateId, params) {
   }
 }
 
-module.exports = { sendWhatsAppTemplate, indianMobile };
+/**
+ * Login / account-deletion OTP. Meta Cloud API first when WA_ENABLED=true
+ * (src/wa), SMSala as the fallback while WHATSAPP_API_TOKEN is set. Throws
+ * when no channel is configured or every channel failed.
+ */
+async function deliverOtp(mobile10, code, usedFor) {
+  if (require('./wa/config').enabled()) {
+    try {
+      await require('./wa/send').sendOtp(mobile10, code, usedFor);
+      return;
+    } catch (err) {
+      if (!process.env.WHATSAPP_API_TOKEN) throw err;
+      log.warn('[WA] OTP via Cloud API failed, falling back to SMSala');
+    }
+  }
+  if (!process.env.WHATSAPP_API_TOKEN) throw new Error('WhatsApp API token not configured');
+  const { data } = await axios.post('https://api2.smsala.com/whatsapp/SendOtp', {
+    PhoneNumber: `91${mobile10}`,
+    OtpCode: code,
+    ApiToken: process.env.WHATSAPP_API_TOKEN,
+    TemplateId: 463,
+  });
+  if (!data || data.IsSuccess !== true) {
+    log.error('send-otp: WhatsApp provider refused: ' + JSON.stringify(data).slice(0, 500));
+    throw new Error('Failed to send OTP via WhatsApp');
+  }
+}
+
+module.exports = { sendWhatsAppTemplate, indianMobile, deliverOtp };

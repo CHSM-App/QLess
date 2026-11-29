@@ -1,6 +1,6 @@
 # Rollback: AI medical report summaries
 
-**What the feature does:** a doctor, receptionist or patient photographs a lab report (up to 6 pages) or uploads one PDF (up to 10 pages). Claude Haiku 4.5 writes a short summary. A doctor can keep the report in **Unassigned reports**, or attach it to a patient and, optionally, one of that patient's prescriptions. Patients see reports attached to them. A report a patient attaches to a prescription is shared with the doctor who wrote that prescription.
+**What the feature does:** a doctor, receptionist or patient photographs a lab report (up to 6 pages) or uploads one PDF (up to 10 pages). Claude Haiku 4.5 writes a short consult for clinic staff (impression, abnormal results only, up to 4 suggestions; since 2026-11-30) or a plain-language summary for a patient's own upload. A doctor can keep the report in **Unassigned reports**, or attach it to a patient and, optionally, one of that patient's prescriptions. Patients see reports attached to them. A report a patient attaches to a prescription is shared with the doctor who wrote that prescription.
 
 **Commits:** backend `<backend-sha>` · frontend `<frontend-sha>` (fill in once committed)
 

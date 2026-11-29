@@ -14,6 +14,11 @@ const prescriptionsSql = require('../../../queries/prescriptions');
 const { ROLE } = require('../../../middleware/roles');
 const { whatsappLimiter } = require('../../../middleware/rateLimit');
 const { sendWhatsAppTemplate, indianMobile } = require('../../../whatsapp');
+const crypto = require('crypto');
+const waConfig = require('../../../wa/config');
+const waRepo = require('../../../wa/repo');
+const { waNumber } = require('../../../wa/client');
+const { sendPrescription } = require('../../../wa/send');
 
 const router = express.Router();
 
@@ -377,9 +382,11 @@ router.post('/sendWhatsApp', whatsappLimiter, async (req, res) => {
       .query(`SELECT v.patient_name, v.doctor_name, v.clinic_name, v.clinic_contact,
                      v.follow_up_date, v.follow_up_time, v.advice,
                      v.medicine_name, v.frequency, v.duration,
+                     v.prescription_id, v.prescription_date, ap.clinic_id,
                      CASE WHEN v.user_type = 1 THEN pt.mobile_no
                           ELSE COALESCE(NULLIF(fm.mobile_no, ''), head.mobile_no) END AS mobile
               FROM dbo.prescription_vw v
+              LEFT JOIN dbo.appointments ap ON ap.appointment_id = v.appointment_id
               LEFT JOIN dbo.Patients pt ON v.user_type = 1 AND pt.patient_id = v.patient_id
               LEFT JOIN dbo.family_members fm ON v.user_type = 2 AND fm.member_id = v.patient_id
               LEFT JOIN dbo.Patients head ON head.patient_id = fm.family_id
@@ -396,6 +403,29 @@ router.post('/sendWhatsApp', whatsappLimiter, async (req, res) => {
       : null;
     if (kind === 'followup' && !followUp) {
       return res.status(400).json({ success: false, message: 'No follow-up date set on this prescription' });
+    }
+
+    // Meta Cloud API (src/wa): a 7-day link to the prescription instead of
+    // medicines in the text. Answers at once; the send runs in the background.
+    if (kind === 'prescription' && waConfig.enabled()) {
+      const to = waNumber(mobile);
+      if (await waRepo.isOptedOut(to)) {
+        log.info(`[WA] prescription skipped: patient replied STOP (appointment ${appointmentId})`);
+        return res.status(400).json({ success: false, message: 'Patient has stopped WhatsApp messages (replied STOP)' });
+      }
+      const linkCode = crypto.randomBytes(16).toString('base64url');
+      await waRepo.createLink(linkCode, rx.prescription_id, to);
+      sendPrescription(to, {
+        prescriptionId: rx.prescription_id,
+        appointmentId,
+        clinicId: rx.clinic_id,
+        patientName: rx.patient_name,
+        doctorName: rx.doctor_name,
+        clinicName: rx.clinic_name,
+        dateText: fmtDate(rx.prescription_date),
+        linkCode,
+      }); // never rejects
+      return res.json({ success: true, message: 'Sending on WhatsApp' });
     }
 
     const doctor = `Dr. ${rx.doctor_name}`;

@@ -109,10 +109,16 @@ app.get('/health', healthLimiter, async (req, res) => {
 // 5xx bodies never carry internal error text (logged with the request id instead).
 app.use(require('./middleware/errors').hideServerErrors);
 // /uploads?token=<jwt> — keep access tokens out of the request log.
-morgan.token('url', (req) => (req.originalUrl || req.url).replace(/([?&]token=)[^&]*/g, '$1[REDACTED]'));
+// Same for Meta's webhook verify token and the WhatsApp prescription link codes.
+morgan.token('url', (req) => (req.originalUrl || req.url)
+  .replace(/([?&](?:token|hub\.verify_token)=)[^&]*/g, '$1[REDACTED]')
+  .replace(/^\/p\/[^/?]+/, '/p/[REDACTED]'));
 if (process.env.NODE_ENV !== 'test') {
   app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'));
 }
+// WhatsApp Cloud API webhook — BEFORE express.json: the signature check needs
+// the raw body (src/wa/webhook.js parses it itself).
+app.use('/webhooks/whatsapp', require('./wa/webhook'));
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
@@ -155,6 +161,13 @@ app.use('/patient/insert', protect, authorize(ROLE.PATIENT), patientInsertRouter
 app.use('/patient/index', protect, authorize(ROLE.PATIENT), patientIndexRouter);
 // AI medical report summaries — doctor, receptionist and patient (role checks inside).
 app.use('/reports', protect, require('./routes/reports'));
+
+// WhatsApp (src/wa): public prescription links from the message button, and
+// delivery stats / logs behind the admin token. The reminder cron registers on require.
+const waRoutes = require('./wa/routes');
+app.use('/p', waRoutes.linkRouter);
+app.use('/internal/whatsapp', require('./middleware/auth'), authorize(ROLE.ADMIN), waRoutes.internalRouter);
+require('./wa/reminderJob');
 
 // Uploaded images — JWT-gated. Folder: UPLOADS_DIR (src/uploads.js).
 const UPLOADS_DIR = require('./uploads');

@@ -26,6 +26,14 @@ test('4th OTP to the same number within 15 min → 429, no 4th WhatsApp message'
   expect(axios.post).not.toHaveBeenCalled();
 });
 
+test('OTP_LIMITS_OFF=true lifts the send limits (testing only)', async () => {
+  process.env.OTP_LIMITS_OFF = 'true';
+  try {
+    for (let i = 0; i < 5; i++) expect((await send('9666666666')).status).toBe(200);
+    expect(mockDb.callsTo('sp_otp', 'send_otp').every((c) => c.inputs.skip_limit === true)).toBe(true);
+  } finally { process.env.OTP_LIMITS_OFF = ''; }
+});
+
 test('a different number still gets its OTP', async () => {
   expect((await send('9222222222')).status).toBe(200);
 });

@@ -27,7 +27,7 @@
 const express = require('express');
 const bcrypt  = require('bcryptjs');
 const crypto  = require('crypto');
-const axios   = require('axios');
+const { deliverOtp } = require('../whatsapp');
 const db      = require('../db');
 const log     = require('../middleware/logger');
 const { deletionLimiter, otpSendLimiter, otpVerifyLimiter } = require('../middleware/rateLimit');
@@ -59,20 +59,8 @@ function normalizePhone(raw) {
 async function sendWhatsAppOtp(phone) {
   const otp = crypto.randomInt(100000, 1000000).toString();
 
-  if (!process.env.WHATSAPP_API_TOKEN) {
-    throw new Error('WhatsApp API token not configured');
-  }
-
-  const waRes = await axios.post('https://api2.smsala.com/whatsapp/SendOtp', {
-    PhoneNumber: `91${phone}`,
-    OtpCode: otp,
-    ApiToken: process.env.WHATSAPP_API_TOKEN,
-    TemplateId: 463,
-  });
-
-  if (!waRes.data || waRes.data.IsSuccess !== true) {
-    throw new Error('Failed to send OTP via WhatsApp');
-  }
+  // Meta Cloud API when WA_ENABLED, else / on failure SMSala (src/whatsapp.js).
+  await deliverOtp(phone, otp, 'QLess account deletion');
 
   const otp_hash = await bcrypt.hash(otp, 10);
 

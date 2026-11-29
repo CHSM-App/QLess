@@ -563,7 +563,11 @@ class _DoctorAvailabilityPageState
               Expanded(
                 child: isLoading
                     ? const _LoadingShimmer()
-                    : ListView.builder(
+                    : RefreshIndicator(
+                      color: kPrimary,
+                      onRefresh: _reload,
+                      child: ListView.builder(
+                        physics: const AlwaysScrollableScrollPhysics(),
                         padding: EdgeInsets.symmetric(
                           horizontal: isTablet ? 20 : 14,
                           vertical: 12,
@@ -578,6 +582,7 @@ class _DoctorAvailabilityPageState
                           onUpdateSlot: (si, updated)=> _updateSlot(i, si, updated),
                         ),
                       ),
+                    ),
               ),
               _buildSaveBar(isTablet, isLoading),
             ]),
@@ -1218,7 +1223,7 @@ class _TimePicker extends StatelessWidget {
 class _SlotDurationPicker extends StatelessWidget {
   final int value;
   final ValueChanged<int> onChanged;
-  static const _opts = [10, 15, 20, 30, 45, 60];
+  static const _opts = [3, 5, 10, 15, 20, 30, 45, 60];
 
   const _SlotDurationPicker({required this.value, required this.onChanged});
 

@@ -181,6 +181,13 @@ class _DoctorProfileScreenState extends ConsumerState<DoctorProfileScreen> {
     if (mounted) setState(() => _galleryImages = images);
   }
 
+  Future<void> _refresh() async {
+    _tryFetchReviews(force: true);
+    _tryFetchAvail(force: true);
+    _tryFetchPatientCount(force: true);
+    await Future.wait([_tryFetchClinicAppts(force: true), _tryFetchGallery(force: true)]);
+  }
+
   Future<void> _toggleFav(bool v) async {
     final prev = _isFav;
     setState(() => _isFav = v);
@@ -329,7 +336,11 @@ class _DoctorProfileScreenState extends ConsumerState<DoctorProfileScreen> {
         systemOverlayStyle: SystemUiOverlayStyle.dark,
       ),
 
-      body: SingleChildScrollView(
+      body: RefreshIndicator(
+        color: kPrimary,
+        onRefresh: _refresh,
+        child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(bottom: 100),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -378,6 +389,7 @@ class _DoctorProfileScreenState extends ConsumerState<DoctorProfileScreen> {
             const SizedBox(height: 24),
           ],
         ),
+      ),
       ),
 
       // ── Book CTA ─────────────────────────────────────────────────

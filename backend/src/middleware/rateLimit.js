@@ -61,9 +61,12 @@ const mobileKey = (req) => {
   const digits = String(b.mobile_no ?? b.mobileNo ?? b.mobile ?? b.phone ?? '').replace(/\D/g, '');
   return digits.slice(-10) || 'none';
 };
+// ponytail: OTP_LIMITS_OFF=true (testing) lifts the send limits here and in
+// sp_otp send_otp — every send is then a paid message. Remove it from .env after testing.
+const otpLimitsOff = () => process.env.OTP_LIMITS_OFF === 'true';
 const otpSendLimiter = [
-  rateLimit({ ...commonOptions, windowMs: 60 * 60 * 1000, max: 10 }),
-  rateLimit({ ...commonOptions, windowMs: 15 * 60 * 1000, max: 3, keyGenerator: (req) => `send:${mobileKey(req)}` }),
+  rateLimit({ ...commonOptions, windowMs: 60 * 60 * 1000, max: 10, skip: otpLimitsOff }),
+  rateLimit({ ...commonOptions, windowMs: 15 * 60 * 1000, max: 3, skip: otpLimitsOff, keyGenerator: (req) => `send:${mobileKey(req)}` }),
 ];
 const otpVerifyLimiter = rateLimit({
   ...commonOptions, windowMs: 15 * 60 * 1000, max: 10, keyGenerator: (req) => `verify:${mobileKey(req)}`,

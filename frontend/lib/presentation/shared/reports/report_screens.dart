@@ -396,6 +396,37 @@ class ReportSummaryView extends StatelessWidget {
       if (r.doctorName != null) 'Doctor: ${r.doctorName}',
     ];
     final details = r.details;
+    // Clinic uploads get the AI's consult; a patient's own upload a plain summary.
+    final consult = !r.uploadedByPatient;
+    final notes = [
+      for (final n in r.notes)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text('• $n', style: const TextStyle(fontSize: 13, color: _text)),
+        ),
+    ];
+    final consultBox = Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: _primaryLt, borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: _primary.withValues(alpha: 0.35))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Row(children: [
+          Icon(Icons.auto_awesome_rounded, size: 15, color: _primary),
+          SizedBox(width: 6),
+          Text('AI consultation', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _text)),
+        ]),
+        if (r.overview.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(r.overview, style: const TextStyle(fontSize: 14, color: _text, height: 1.4, fontWeight: FontWeight.w600)),
+        ],
+        if (notes.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          const Text('Suggestions', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _textSub)),
+          ...notes,
+        ],
+      ]),
+    );
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12),
@@ -424,12 +455,18 @@ class ReportSummaryView extends StatelessWidget {
           ),
           const SizedBox(height: 10),
         ],
+        if (consult && (r.overview.isNotEmpty || notes.isNotEmpty)) ...[consultBox, const SizedBox(height: 12)],
         for (final m in meta) Text(m, style: const TextStyle(fontSize: 12, color: _textSub)),
         if (meta.isNotEmpty) const SizedBox(height: 10),
-        if (r.overview.isNotEmpty)
+        if (!consult && r.overview.isNotEmpty)
           Text(r.overview, style: const TextStyle(fontSize: 14, color: _text, height: 1.4)),
         if (r.findings.isNotEmpty) ...[
-          const SizedBox(height: 14),
+          SizedBox(height: consult ? 4 : 14),
+          if (consult)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 6),
+              child: Text('Results', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _textSub)),
+            ),
           for (final f in r.findings)
             Container(
               padding: const EdgeInsets.symmetric(vertical: 8),
@@ -449,17 +486,12 @@ class ReportSummaryView extends StatelessWidget {
               ]),
             ),
         ],
-        if (r.notes.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          for (final n in r.notes)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text('• $n', style: const TextStyle(fontSize: 13, color: _text)),
-            ),
-        ],
+        if (!consult && notes.isNotEmpty) ...[const SizedBox(height: 10), ...notes],
         const SizedBox(height: 12),
-        const Text('AI-generated summary. Always verify against the original report.',
-            style: TextStyle(fontSize: 11, color: _textSub, fontStyle: FontStyle.italic)),
+        Text(consult
+                ? 'AI suggestions to support your decision. Verify against the original report.'
+                : 'AI-generated summary. Always verify against the original report.',
+            style: const TextStyle(fontSize: 11, color: _textSub, fontStyle: FontStyle.italic)),
       ]),
     );
   }

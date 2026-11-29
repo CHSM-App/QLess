@@ -115,16 +115,22 @@ class _MyClinicsPageState extends ConsumerState<MyClinicsPage> {
         child: Text('No clinics found', style: TextStyle(color: _kTextMuted)),
       );
     }
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 100),
-      itemCount: clinics.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
-      itemBuilder: (_, i) => _ClinicCard(
-        clinic: clinics[i],
-        isPrimary: clinics[i].clinicId == primaryClinicId,
-        onEdit: () => _openEditClinic(clinics[i]),
-        onSchedule: () => _openSchedule(clinics[i].clinicId),
-        onDelete: () => _confirmDelete(clinics[i]),
+    return RefreshIndicator(
+      color: _kPrimary,
+      onRefresh: () => ref.read(doctorLoginViewModelProvider.notifier)
+          .getDoctorClinics(ref.read(doctorLoginViewModelProvider).doctorId ?? 0),
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 100),
+        itemCount: clinics.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 10),
+        itemBuilder: (_, i) => _ClinicCard(
+          clinic: clinics[i],
+          isPrimary: clinics[i].clinicId == primaryClinicId,
+          onEdit: () => _openEditClinic(clinics[i]),
+          onSchedule: () => _openSchedule(clinics[i].clinicId),
+          onDelete: () => _confirmDelete(clinics[i]),
+        ),
       ),
     );
   }

@@ -525,10 +525,6 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
                         }),
                       ],
                       const SizedBox(height: 14),
-                      _inlineField(controller: _nameCtr, label: 'Patient Name',
-                          icon: Icons.person_outline_rounded,
-                          type: TextInputType.name, caps: TextCapitalization.words),
-                      const SizedBox(height: 10),
                       _inlineField(controller: _mobileCtr, label: 'Mobile Number',
                           icon: Icons.phone_outlined, type: TextInputType.phone, maxLen: 10,
                           formatters: [FilteringTextInputFormatter.digitsOnly]),
@@ -723,6 +719,10 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
                           ]),
                         ),
                       ],
+                      const SizedBox(height: 10),
+                      _inlineField(controller: _nameCtr, label: 'Patient Name',
+                          icon: Icons.person_outline_rounded,
+                          type: TextInputType.name, caps: TextCapitalization.words),
 
                       if (_bookError != null) ...[
                         const SizedBox(height: 10),
