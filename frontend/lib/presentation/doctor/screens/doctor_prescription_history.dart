@@ -433,25 +433,10 @@ Widget _buildHeader() => Container(
           ),
         ),
         const SizedBox(width: 10),
-        Container(
-          width: 34, height: 34,
-          decoration: BoxDecoration(
-            color: kPrimaryLight,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: kPrimary.withValues(alpha: 0.2)),
-          ),
-          child: const Icon(Icons.description_outlined, color: kPrimary, size: 16),
-        ),
-        const SizedBox(width: 8),
-        const Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Prescription Details',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800,
-                    color: kTextPrimary)),
-            SizedBox(height: 1),
-            Text('View consultation summary',
-                style: TextStyle(fontSize: 11, color: kTextSecondary)),
-          ]),
+        Expanded(
+          child: Text(widget.patientName.trim().split(RegExp(r's+')).first,
+              maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: kTextPrimary)),
         ),
         // ── Print button ─────────────────────────────────────────
         if (_rx != null)
@@ -475,19 +460,6 @@ Widget _buildHeader() => Container(
             ),
           ),
         if (_rx != null) ..._whatsAppButton(),
-        const SizedBox(width: 8),
-        // Completed badge
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-          decoration: BoxDecoration(color: kGreenLight, borderRadius: BorderRadius.circular(8)),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Container(width: 6, height: 6,
-                decoration: const BoxDecoration(color: kSuccess, shape: BoxShape.circle)),
-            const SizedBox(width: 4),
-            const Text('Completed', style: TextStyle(
-                fontSize: 11, fontWeight: FontWeight.w700, color: kGreenDark)),
-          ]),
-        ),
       ]),
     ),
   ),

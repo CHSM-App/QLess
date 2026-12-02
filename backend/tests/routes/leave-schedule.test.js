@@ -4,11 +4,14 @@ const { authHeader, ROLE } = require('../helpers/auth');
 const fcm = require('../../src/fcm');
 const app = require('../../src/server');
 
+const emitted = [];
+app.set('io', { to: (room) => ({ emit: (event, payload) => emitted.push({ room, event, payload }) }) });
+
 const doctor = () => authHeader({ role_id: ROLE.DOCTOR, uid: 1 });
 const post = (url, body) => request(app).post('/doctor/insert' + url).set(doctor()).send(body);
 const ops = (proc) => mockDb.calls.filter((c) => c.target === proc).map((c) => c.inputs.operation);
 
-beforeEach(() => { mockDb.reset(); fcm.messaging().send.mockClear(); });
+beforeEach(() => { mockDb.reset(); fcm.messaging().send.mockClear(); emitted.length = 0; });
 
 describe('POST /addDoctorLeave', () => {
   const leave = { doctor_id: 1, from_date: '2026-12-01', to_date: '2026-12-02', reason: 'Conference', clinic_id: 'CL001' };
@@ -83,6 +86,7 @@ describe('schedule', () => {
     expect(res.status).toBe(400);
     expect(res.body.message).toMatch(/overlap/);
     expect(ops('sp_doctor_schedule').filter((o) => /UPSERT|DELETE/.test(o))).toHaveLength(0);
+    expect(emitted).toHaveLength(0); // nothing saved → nobody told to reload
   });
 
   test('saveDoctorSchedule: new day + slot → UPSERT_DAY then UPSERT_SLOT', async () => {
@@ -97,6 +101,8 @@ describe('schedule', () => {
     expect(res.status).toBe(200);
     expect(mockDb.callsTo('sp_doctor_schedule', 'UPSERT_DAY')[0].inputs).toMatchObject({ doctor_id: 1, day_of_week: 'Monday', is_enabled: 1 });
     expect(mockDb.callsTo('sp_doctor_schedule', 'UPSERT_SLOT')[0].inputs).toMatchObject({ availability_id: 9, start_time: '09:00', end_time: '12:00' });
+    // the clinic's open apps are told to reload their sessions
+    expect(emitted).toContainEqual({ room: 'clinic_1', event: 'queue_update', payload: { event: 'schedule_changed', doctor_id: 1 } });
   });
 
   test('GET /doctor/users/getDoctorSchedule/:doctor_id', async () => {

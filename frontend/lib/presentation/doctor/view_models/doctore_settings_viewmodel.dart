@@ -46,6 +46,10 @@ class DoctorSettingsState {
   final List<DoctorLeaveModel> leaves;
   final bool isLeaveBusy;
 
+  /// Goes up on every successful schedule save; screens that show sessions
+  /// (the walk-in panel) watch it to reload.
+  final int scheduleVersion;
+
   const DoctorSettingsState({
     this.isLoading = false,
     this.errorMessage = '',
@@ -54,6 +58,7 @@ class DoctorSettingsState {
     this.todayBlockedMessage,
     this.leaves = const [],
     this.isLeaveBusy = false,
+    this.scheduleVersion = 0,
   });
 
   DoctorSettingsState copyWith({
@@ -67,6 +72,7 @@ class DoctorSettingsState {
     bool clearTodayBlocked = false,
     List<DoctorLeaveModel>? leaves,
     bool? isLeaveBusy,
+    int? scheduleVersion,
   }) {
     return DoctorSettingsState(
       doctorSchedule: clearSchedule ? null : (doctorSchedule ?? this.doctorSchedule),
@@ -80,6 +86,7 @@ class DoctorSettingsState {
           : (todayBlockedMessage ?? this.todayBlockedMessage),
       leaves: leaves ?? this.leaves,
       isLeaveBusy: isLeaveBusy ?? this.isLeaveBusy,
+      scheduleVersion: scheduleVersion ?? this.scheduleVersion,
     );
   }
 }
@@ -113,6 +120,7 @@ class DoctorSettingsViewModel extends StateNotifier<DoctorSettingsState> {
         clinicId: clinicId,
       );
       debugPrint('Doctor schedule saved successfully: ${result?['message']}');
+      state = state.copyWith(scheduleVersion: state.scheduleVersion + 1);
       return true;
     } on DioException catch (e) {
       // 409 = future appointments exist on slots being removed

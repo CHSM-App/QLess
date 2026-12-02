@@ -16,5 +16,6 @@
 // the value requires a full rebuild (hot reload won't pick it up).
 const String baseUrl = String.fromEnvironment(
   'API_URL',
-  defaultValue: 'https://qless.vengurlatech.com/',
+  defaultValue: 'https://composition-behalf-use-medicines.trycloudflare.com/',
 );   
+

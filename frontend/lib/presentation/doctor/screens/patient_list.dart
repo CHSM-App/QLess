@@ -385,7 +385,8 @@ class _PatientListScreenState extends ConsumerState<PatientListScreen>
     final list = all
         .where(
           (a) =>
-              (a.status?.toLowerCase().trim() ?? '') == 'booked' &&
+              // in_progress: a future slot the doctor opened early but didn't finish
+              const {'booked', 'in_progress'}.contains(a.status?.toLowerCase().trim() ?? '') &&
               _isAfter(_pd(a.appointmentDate)) &&
               _match(a) &&
               _passesDateFilter(a, _upcomingFilter, _upcomingFrom, _upcomingTo),
@@ -435,15 +436,6 @@ class _PatientListScreenState extends ConsumerState<PatientListScreen>
         ),
       );
 
-  DateTime? _instantOf(String? raw) {
-    final v = raw?.trim();
-    if (v == null || v.isEmpty || v.toLowerCase() == 'null') return null;
-    try {
-      return DateTime.parse(v).toUtc();
-    } catch (_) {
-      return null;
-    }
-  }
 
   Future<void> _startSession(AppointmentList p) async {
     final pid = p.patientId ?? 0;
@@ -456,17 +448,9 @@ class _PatientListScreenState extends ConsumerState<PatientListScreen>
       return;
     }
     final status = p.status?.toLowerCase() ?? '';
+    // An upcoming booked slot can be started (and prescribed) any time,
+    // before its slot time too.
     if (status != 'in_progress') {
-      if (status == 'booked') {
-        final slotStart = _instantOf(p.startTime);
-        if (slotStart != null && DateTime.now().toUtc().isBefore(slotStart)) {
-          _snack(
-            'Scheduled for ${_fmtTime(p.startTime)} — start once the slot begins.',
-            isError: true,
-          );
-          return;
-        }
-      }
       try {
         final res = await ref
             .read(appointmentViewModelProvider.notifier)
@@ -2761,6 +2745,8 @@ class _PatientCard extends ConsumerWidget {
         onTap: onTap,
         onView: onView,
         onCancel: onCancel,
+        // A future slot booking can be prescribed ahead of its date (doctor only).
+        onPrescribe: isSlot && !isReceptionist ? onStart : null,
       );
     }
 
@@ -2918,7 +2904,7 @@ class _UpcomingCard extends StatefulWidget {
   final String? metaLabel;
   final Color borderColor;
   final double borderWidth;
-  final VoidCallback? onTap, onView;
+  final VoidCallback? onTap, onView, onPrescribe;
   final VoidCallback onCancel;
 
   const _UpcomingCard({
@@ -2929,6 +2915,7 @@ class _UpcomingCard extends StatefulWidget {
     required this.onTap,
     required this.onView,
     required this.onCancel,
+    this.onPrescribe,
   });
 
   @override
@@ -3024,6 +3011,18 @@ class _UpcomingCardState extends State<_UpcomingCard> {
                       onTap: widget.onCancel,
                     ),
                   ),
+                  if (widget.onPrescribe != null) ...[
+                    const SizedBox(width: 7),
+                    Expanded(
+                      flex: 2,
+                      child: _ActionBtn(
+                        label: p.status?.toLowerCase() == 'in_progress' ? 'Continue' : 'Prescribe',
+                        bg: kPrimaryDark,
+                        fg: Colors.white,
+                        onTap: widget.onPrescribe,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ],
@@ -3442,15 +3441,28 @@ class _DetailPanel extends StatelessWidget {
                 border: kRedBorder,
                 onTap: () => onSkip(p),
               ),
-            ] else if (tab == _Tab.upcoming)
+            ] else if (tab == _Tab.upcoming) ...[
+              // A future slot booking can be prescribed ahead of its date (doctor only).
+              if (isSlot)
+                Consumer(builder: (context, ref, _) => ref.watch(tokenProvider).roleId == 3
+                    ? const SizedBox.shrink()
+                    : Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: _PanelBtn(
+                          label: p.status?.toLowerCase() == 'in_progress' ? 'Continue' : 'Prescribe',
+                          bg: kPrimaryDark,
+                          fg: Colors.white,
+                          onTap: () => onStart(p),
+                        ),
+                      )),
               _PanelBtn(
                 label: 'Cancel',
                 bg: kRedLight,
                 fg: kRedDark,
                 border: kRedBorder,
                 onTap: () => onCancel(p),
-              )
-            else
+              ),
+            ] else
               _PanelBtn(
                 label: 'View Prescription',
                 bg: kPurpleLight,

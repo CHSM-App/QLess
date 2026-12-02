@@ -36,6 +36,8 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
   int  _newMemberGender = 1;
   ProviderSubscription<String?>? _clinicIdSub;
   ProviderSubscription<ConnectivityStatus>? _connectivitySub;
+  ProviderSubscription<int>? _scheduleSavedSub;
+  StreamSubscription<Map<String, dynamic>>? _scheduleSocketSub;
 
   @override
   void initState() {
@@ -66,6 +68,15 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
         if (backOnline && _error != null) _loadSessions();
       },
     );
+    // Schedule changed → reload the sessions, both when it is saved on this
+    // device and when another device of the clinic saves it (socket event).
+    _scheduleSavedSub = ref.listenManual<int>(
+      doctorSettingsViewModelProvider.select((s) => s.scheduleVersion),
+      (prev, next) { if (next != prev) _loadSessions(); },
+    );
+    _scheduleSocketSub = ref.read(socketServiceProvider).updates.listen((u) {
+      if (u['event'] == 'schedule_changed' && mounted) _loadSessions();
+    });
   }
 
   @override
@@ -77,6 +88,8 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
     _newMemberCtr.dispose();
     _clinicIdSub?.close();
     _connectivitySub?.close();
+    _scheduleSavedSub?.close();
+    _scheduleSocketSub?.cancel();
     super.dispose();
   }
 
@@ -134,7 +147,8 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
     });
   }
 
-  /// Sessions for _date: queue sessions (1/3) today, slot sessions (2/3) later.
+  /// Sessions for _date: queue sessions (1/3) today only; slot sessions (2/3)
+  /// any day, today included (a "Queue + Slots" session is a queue today).
   void _applyDate() {
     final dayName = const ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][_date.weekday - 1];
     _sessions = (_schedule?.schedule ?? [])
@@ -144,7 +158,7 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
           // Ended-or-not is decided at build (_isSessionOpen): today's queues
           // may not have loaded yet, and a running one keeps it open.
           final mode = slot.bookingMode ?? 0;
-          return _isToday ? (mode == 1 || mode == 3) : (mode == 2 || mode == 3);
+          return mode == 1 ? _isToday : (mode == 2 || mode == 3);
         })
         .map((slot) => DoctorAvailabilityModel(
               dayOfWeek:   dayName,
@@ -163,6 +177,10 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
 
   bool _isLive(DoctorAvailabilityModel s) => !_isToday || _isSessionOpen(s.slotId, s.endTime);
 
+  /// Booked at a chosen time (slot) rather than as the next queue token.
+  bool _isSlotBooking(DoctorAvailabilityModel? s) =>
+      s != null && (s.bookingMode == 2 || (s.bookingMode == 3 && !_isToday));
+
   /// '09:30', '09:30:00' or an ISO time (mssql TIME) → minutes from midnight.
   int? _mins(String? t) {
     if (t == null || t.isEmpty) return null;
@@ -178,7 +196,7 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
 
   String get _dateStr => '${_date.year}-${_date.month.toString().padLeft(2,'0')}-${_date.day.toString().padLeft(2,'0')}';
 
-  /// Untaken slot start times of [s] on _date.
+  /// Untaken slot start times of [s] on _date; today, only those still ahead.
   List<int> _freeTimes(DoctorAvailabilityModel s) {
     final step = s.slotDuration ?? 0;
     final start = _mins(s.startTime), end = _mins(s.endTime);
@@ -187,7 +205,9 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
       for (final b in _booked)
         if (b.bookingDate?.startsWith(_dateStr) == true) _mins(b.startTime),
     };
-    return [for (var m = start; m < end; m += step) if (!taken.contains(m)) m];
+    final now = DateTime.now();
+    final nowMins = _isToday ? now.hour * 60 + now.minute : -1;
+    return [for (var m = start; m < end; m += step) if (!taken.contains(m) && m > nowMins) m];
   }
 
   void _onMobileChanged() {
@@ -314,7 +334,7 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
     if (name.isEmpty) { setState(() { _bookError = 'Patient name is required'; }); return; }
     if (mobile.length < 10) { setState(() { _bookError = 'Enter valid 10-digit mobile'; }); return; }
     if (_selected == null) { setState(() { _bookError = 'Please select a session'; }); return; }
-    if (!_isToday && _startMins == null) { setState(() { _bookError = 'Please select a time'; }); return; }
+    if (_isSlotBooking(_selected) && _startMins == null) { setState(() { _bookError = 'Please select a time'; }); return; }
 
     final isReceptionist = ref.read(tokenProvider).roleId == 3;
     final doctorId = isReceptionist
@@ -327,7 +347,7 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
     setState(() { _booking = true; _bookError = null; });
 
     final dateStr = _dateStr;
-    final bookedMins = _isToday ? null : _startMins;
+    final bookedMins = _isSlotBooking(_selected) ? _startMins : null;
     final isNewFamily      = _familyHeadPatientId != null;
     final isExistingFamily = _familyMemberId != null;
     final isFamilyBooking  = isNewFamily || isExistingFamily;
@@ -501,7 +521,7 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
                           );
                         }).toList(),
                       ),
-                      if (!_isToday && _selected != null) ...[
+                      if (_isSlotBooking(_selected)) ...[
                         const SizedBox(height: 12),
                         const Text('SELECT TIME',
                             style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600,
@@ -509,7 +529,7 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
                         const SizedBox(height: 8),
                         Builder(builder: (_) {
                           final free = _freeTimes(_selected!);
-                          if (free.isEmpty) return _errBox('All slots in this session are booked');
+                          if (free.isEmpty) return _errBox(_isToday ? 'No free slots left in this session today' : 'All slots in this session are booked');
                           return Wrap(spacing: 6, runSpacing: 6, children: [
                             for (final m in free)
                               ChoiceChip(

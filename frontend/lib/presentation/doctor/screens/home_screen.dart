@@ -19,6 +19,7 @@ import 'package:qless/domain/models/patients.dart';
 import 'package:qless/core/network/token_provider.dart';
 import 'package:qless/presentation/doctor/providers/doctor_repository_provider.dart';
 import 'package:qless/presentation/doctor/providers/doctor_view_model_provider.dart';
+import 'package:qless/core/network/socket_service.dart';
 import 'package:qless/presentation/doctor/screens/doctor_availability_page.dart';
 import 'package:qless/presentation/doctor/screens/doctor_precriptionentry_screen.dart';
 import 'package:qless/presentation/doctor/view_models/appointment_list_viewmodel.dart';
@@ -363,14 +364,9 @@ class _QueueHomePageState extends ConsumerState<QueueHomePage> with WidgetsBindi
     final offlineWalkIn = (p.appointmentId ?? 0) < 0;
     if ((pid == 0 && !offlineWalkIn) || did == 0) { _snack('Missing info'); return; }
     final status = p.status?.toLowerCase() ?? '';
+    // An upcoming booked slot can be started (and prescribed) any time,
+    // before its slot time too.
     if (status != 'in_progress') {
-      if (status == 'booked') {
-        final slotStart = _instantOf(p.startTime);
-        if (slotStart != null && DateTime.now().toUtc().isBefore(slotStart)) {
-          _snack('Scheduled for ${_fmtTime(p.startTime)} — start once the slot begins.');
-          return;
-        }
-      }
       try {
         final res = await ref.read(appointmentViewModelProvider.notifier).startSession(
           AppointmentRequestModel(doctorId: did, patientId: pid, appointmentId: p.appointmentId ?? 0),

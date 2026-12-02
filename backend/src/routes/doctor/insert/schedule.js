@@ -9,6 +9,7 @@ const {
   insertNotification,
   formatApptDate,
   formatApptTime,
+  emitQueueUpdate,
 } = require('./shared');
 const doctorScheduleSql = require('../../../queries/doctorSchedule');
 const notificationsSql = require('../../../queries/notifications');
@@ -340,6 +341,9 @@ router.post('/saveDoctorSchedule', async (req, res) => {
         ),
       );
     }
+
+    // Open apps of this clinic (doctor, reception) reload their sessions.
+    emitQueueUpdate(req, 'schedule_changed', doctor_id);
 
     return res.status(200).json({
       success: true,
