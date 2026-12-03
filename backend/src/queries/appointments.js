@@ -3466,12 +3466,17 @@ BEGIN
 
         -- vw.mobile is the doctor's; family members fall back to the head's
         CASE WHEN vw.user_type = 1 THEN pt.mobile_no
-             ELSE COALESCE(NULLIF(fm.mobile_no, ''), head.mobile_no) END AS patient_mobile
+             ELSE COALESCE(NULLIF(fm.mobile_no, ''), head.mobile_no) END AS patient_mobile,
+
+        -- WhatsApp reminder (src/wa/reminderJob.js), at most one per appointment;
+        -- NULL = not attempted yet
+        rm.status AS reminder_status
 
     FROM dbo.appointment_booking_vw vw
     LEFT JOIN dbo.Patients pt ON vw.user_type = 1 AND pt.patient_id = vw.patient_id
     LEFT JOIN dbo.family_members fm ON vw.user_type = 2 AND fm.member_id = vw.patient_id
     LEFT JOIN dbo.Patients head ON head.patient_id = fm.family_id
+    LEFT JOIN dbo.wa_messages rm ON rm.appointment_id = vw.appointment_id AND rm.purpose = 'reminder'
 
     --------------------------------------------------
     -- 🔥 QUEUE JOIN (SESSION BASED)
@@ -4396,6 +4401,7 @@ BEGIN
         BEGIN
             SELECT a.appointment_id,
                    a.appointment_date,
+                   a.start_time,
                    d.name AS doctor_name,
                    p.token AS patient_token
             FROM appointments a
@@ -4403,7 +4409,8 @@ BEGIN
                     ON d.doctor_id = a.doctor_id
                 INNER JOIN patients p
                     ON p.patient_id = a.patient_id
-            WHERE CAST(a.appointment_date AS DATE) = CAST(DATEADD(DAY, 1, GETDATE()) AS DATE)
+            WHERE a.appointment_date = CAST(DATEADD(DAY, 1, GETDATE()) AS DATE)
+              AND a.status = 'booked'
             ORDER BY a.queue_number;
         END
 

@@ -1162,7 +1162,7 @@ async function cancelStalePendingAppointments() {
     LEFT JOIN patients p     ON a.user_type = 1 AND p.patient_id = a.patient_id
     LEFT JOIN doctor_login d ON d.doctor_id = a.doctor_id
     WHERE a.appointment_date < CAST(GETDATE() AS DATE)
-      AND LOWER(a.status) IN ('booked', 'in_progress', 'skipped')
+      AND a.status IN ('booked', 'in_progress', 'skipped')
   `);
 
   let count = 0;
@@ -1193,8 +1193,12 @@ async function cancelStalePendingAppointments() {
 // In-process guard so the nightly cron and a lazy getTodayQueue call can't run the
 // sweep concurrently (would double-notify on a race).
 let _staleSweepRunning = false;
+// Sessions only go stale at midnight, so one successful sweep per IST day is
+// enough — getTodayQueue calls this on every read.
+let _lastSweepDate = null;
 async function closeStaleSessions() {
-  if (_staleSweepRunning) return { skipped: true };
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  if (_staleSweepRunning || _lastSweepDate === today) return { skipped: true };
   _staleSweepRunning = true;
   let queuesClosed = 0;
   let slotsCancelled;
@@ -1214,6 +1218,7 @@ async function closeStaleSessions() {
     }
 
     slotsCancelled = await cancelStalePendingAppointments();
+    _lastSweepDate = today;
 
     if (queuesClosed > 0 || slotsCancelled > 0) {
       log.info(`[staleSweep] closed ${queuesClosed} stale queue(s), cancelled ${slotsCancelled} stale appt(s)`);

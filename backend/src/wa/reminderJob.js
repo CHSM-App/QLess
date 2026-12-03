@@ -1,6 +1,6 @@
 // The evening before: one WhatsApp reminder per booked appointment tomorrow.
-// Runs every 10 minutes from 18:00 to 22:50 IST, not once at 18:00, so a
-// server restart over 18:00 or a booking for tomorrow made later that evening
+// Runs every 10 minutes from 19:00 to 22:50 IST, not once at 19:00, so a
+// server restart over 19:00 or a booking for tomorrow made later that evening
 // is still covered. "Never twice" is enforced by the filtered unique index
 // UX_wa_messages_reminder (migration 017), even across processes.
 const cron = require('node-cron');
@@ -39,6 +39,6 @@ async function runReminders() {
   }
 }
 
-cron.schedule('*/10 18-22 * * *', runReminders, { timezone: 'Asia/Kolkata' });
+cron.schedule('*/10 19-22 * * *', runReminders, { timezone: 'Asia/Kolkata' });
 
 module.exports = { runReminders };

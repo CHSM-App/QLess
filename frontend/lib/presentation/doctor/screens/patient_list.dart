@@ -108,6 +108,47 @@ bool _showPatientStatusText(String? status) {
 String _patientStatusLabel(String status) =>
     status[0].toUpperCase() + status.substring(1).replaceAll('_', ' ');
 
+// WhatsApp reminder line for an upcoming card. The backend job
+// (src/wa/reminderJob.js) sends it the evening before, every 10 min from
+// 7:00 PM to 10:50 PM IST, so with no reminder row yet the label is either the
+// scheduled time, "sending soon" while that window is open, or "not sent"
+// once it has closed (no WhatsApp number, or booked after 10:50 PM).
+(String, IconData, Color)? _reminderInfo(AppointmentList p) {
+  final s = p.reminderStatus?.toLowerCase().trim();
+  switch (s) {
+    case 'failed':
+      return ('Reminder failed', Icons.error_outline_rounded, kRed);
+    case 'read':
+      return ('Reminder read', Icons.done_all_rounded, kPrimary);
+    case 'delivered':
+      return ('Reminder delivered', Icons.done_all_rounded, kTextSecondary);
+    case 'sent':
+      return ('Reminder sent', Icons.check_rounded, kTextSecondary);
+    case 'queued':
+    case 'accepted':
+      return ('Reminder sending', Icons.schedule_rounded, kAmber);
+  }
+  final d = DateTime.tryParse(p.appointmentDate ?? '');
+  if (d == null) return null;
+  final now = DateTime.now();
+  final remindAt = DateTime(d.year, d.month, d.day - 1, 19);
+  final windowEnd = DateTime(d.year, d.month, d.day - 1, 22, 50);
+  if (now.isBefore(remindAt)) {
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(remindAt.year, remindAt.month, remindAt.day);
+    final when = day == today
+        ? 'today'
+        : day == today.add(const Duration(days: 1))
+            ? 'tomorrow'
+            : _fmtDateLabel(day.toIso8601String());
+    return ('Reminder $when, 7:00 PM', Icons.notifications_none_rounded, kTextMuted);
+  }
+  if (now.isBefore(windowEnd)) {
+    return ('Reminder sending soon', Icons.schedule_rounded, kAmber);
+  }
+  return ('Reminder not sent', Icons.notifications_off_outlined, kTextMuted);
+}
+
 String _fmtDateLabel(String? raw, {bool includeYear = false}) {
   if (raw == null) return '--';
   final d = DateTime.tryParse(raw);
@@ -2929,6 +2970,7 @@ class _UpcomingCardState extends State<_UpcomingCard> {
   Widget build(BuildContext context) {
     final p = widget.patient;
     final phone = p.patientMobile;
+    final reminder = _reminderInfo(p);
     return GestureDetector(
       onTap: () {
         setState(() => _open = !_open);
@@ -2973,6 +3015,26 @@ class _UpcomingCardState extends State<_UpcomingCard> {
                             color: kTextSecondary,
                             fontWeight: FontWeight.w500,
                           ),
+                        ),
+                      ],
+                      if (reminder != null) ...[
+                        const SizedBox(height: 3),
+                        Row(
+                          children: [
+                            Icon(reminder.$2, size: 12, color: reminder.$3),
+                            const SizedBox(width: 3),
+                            Flexible(
+                              child: Text(
+                                reminder.$1,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: reminder.$3,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ],

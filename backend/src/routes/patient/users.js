@@ -145,26 +145,19 @@ router.get('/getDoctors/:patient_id', async (req, res) => {
     const doctors = result.recordset;
     const today = new Date().toISOString().split('T')[0];
 
-    // Parallel leave-check for each doctor (IS_BLOCKED covers today's date)
-    const leaveResults = await Promise.all(
-      doctors.map(async (d) => {
-        if (!d.doctor_id) return { doctor_id: d.doctor_id, blocked: 0 };
-        try {
-          const r = await db.request()
-            .input('operation', 'IS_BLOCKED')
-            .input('doctor_id', d.doctor_id)
-            .input('from_date', today)
-            .run(doctorLeaveSql);
-          return { doctor_id: d.doctor_id, blocked: r.recordset?.[0]?.blocked ?? 0 };
-        } catch { return { doctor_id: d.doctor_id, blocked: 0 }; }
-      })
-    );
-
-    const leaveMap = {};
-    leaveResults.forEach(l => { leaveMap[l.doctor_id] = l.blocked; });
+    // One query for every doctor on leave today (same rule as IS_BLOCKED with
+    // no clinic) instead of one round trip per doctor.
+    let onLeave = new Set();
+    try {
+      const r = await db.request()
+        .input('today', today)
+        .query(`SELECT DISTINCT doctor_id FROM dbo.doctor_leave
+                WHERE is_active = 1 AND @today BETWEEN from_date AND to_date`);
+      onLeave = new Set((r.recordset || []).map(l => l.doctor_id));
+    } catch { /* leave flags are best-effort, as before */ }
 
     res.status(200).json(
-      doctors.map(d => ({ ...d, is_on_leave: leaveMap[d.doctor_id] ?? 0 }))
+      doctors.map(d => ({ ...d, is_on_leave: onLeave.has(d.doctor_id) ? 1 : 0 }))
     );
   } catch (error) {
     res.status(500).json({

@@ -131,6 +131,10 @@ class AppointmentList {
   @JsonKey(name: 'arrived_at')
   String? arrivedAt;
 
+  // WhatsApp reminder: null = not attempted; queued/accepted/sent/delivered/read/failed
+  @JsonKey(name: 'reminder_status')
+  String? reminderStatus;
+
 
   AppointmentList({
     this.queueId,

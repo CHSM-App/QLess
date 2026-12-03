@@ -242,8 +242,8 @@ describe('reminder job', () => {
     expect(queuedRows()[0].inputs).toMatchObject({ appointment_id: 9, purpose: 'reminder' });
   });
 
-  test('evening before: runs 18:00–22:50 IST for tomorrow\'s appointments', async () => {
-    expect(require('node-cron').schedule).toHaveBeenCalledWith('*/10 18-22 * * *', runReminders, { timezone: 'Asia/Kolkata' });
+  test('evening before: runs 19:00–22:50 IST for tomorrow\'s appointments', async () => {
+    expect(require('node-cron').schedule).toHaveBeenCalledWith('*/10 19-22 * * *', runReminders, { timezone: 'Asia/Kolkata' });
     db();
     await runReminders();
     expect(mockDb.callsTo('FROM dbo.appointments x')[0].target).toContain('x.appointment_date = CAST(DATEADD(DAY, 1, GETDATE()) AS DATE)');

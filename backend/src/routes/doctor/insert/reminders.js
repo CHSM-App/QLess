@@ -41,7 +41,7 @@ cron.schedule('0 14 * * *', async () => {
       const formattedDate = formatApptDate(row.appointment_date);
       const formattedTime = formatApptTime(row.start_time);
       const remTitle = 'Appointment Reminder';
-      const remBody = `Your appointment with Dr. ${doctorName} is scheduled on ${formattedDate} at ${formattedTime}.`;
+      const remBody = `Your appointment with Dr. ${doctorName} is scheduled on ${formattedDate}${formattedTime ? ` at ${formattedTime}` : ''}.`;
 
       await insertNotificationForToken(token, remTitle, remBody, 'appointment', row.appointment_id);
 
@@ -66,56 +66,6 @@ cron.schedule('0 14 * * *', async () => {
 
   } catch (error) {
     log.error('[cron 14:00] Failed to send reminders: ' + error.message);
-  }
-}, { timezone: 'Asia/Kolkata' });
-
-
-cron.schedule('0 15 * * *', async () => {
-  try {
-    const result = await db.request()
-      .input('operation', 'TOMORROW_PATIENT_APPOINTMENTS')
-      .run(appointmentsSql);
-
-    const rows = result.recordset || [];
-
-    if (rows.length === 0) {
-      log.info('[cron 15:00] No appointments for tomorrow');
-      return;
-    }
-
-    for (const row of rows) {
-      const token = row.patient_token;
-      const doctorName = row.doctor_name;
-      if (!token) continue;
-
-      // Date from the DATE column, time from the TIME column (see 14:00 cron).
-      const formattedDate = formatApptDate(row.appointment_date);
-      const formattedTime = formatApptTime(row.start_time);
-
-      const remTitle = 'Appointment Reminder';
-      const remBody = `Your appointment with Dr. ${doctorName} is scheduled on ${formattedDate} at ${formattedTime}.`;
-
-      await insertNotificationForToken(token, remTitle, remBody, 'appointment', row.appointment_id);
-
-      const message = {
-        token: token,
-        notification: { title: remTitle, body: remBody },
-        // appointment_id lets the killed-app FCM tap auto-open the detail
-        // sheet for the reminded appointment.
-        data: { type: 'appointment', appointment_id: String(row.appointment_id) },
-      };
-
-      try {
-        await admin.messaging().send(message);
-      } catch (err) {
-        log.error('FCM Error: ' + err.message);
-      }
-    }
-
-    log.info(`[cron 15:00] Tomorrow reminders sent: ${rows.length} total`);
-
-  } catch (error) {
-    log.error('[cron 15:00] Failed to send reminders: ' + error.message);
   }
 }, { timezone: 'Asia/Kolkata' });
 
