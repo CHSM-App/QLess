@@ -245,7 +245,7 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
         setState(() { _foundPatient = p; _checkingMobile = false; _loadingMembers = true; });
         try {
           final members = p.patientId != null
-              ? await api.fetchFamilyMembers(p.patientId!) : <FamilyMember>[];
+              ? await api.fetchFamilyMembers(p.patientId!, mobile: mobile) : <FamilyMember>[];
           if (mounted) setState(() { _familyMembers = members; _loadingMembers = false; });
         } catch (_) {
           if (mounted) setState(() { _loadingMembers = false; });

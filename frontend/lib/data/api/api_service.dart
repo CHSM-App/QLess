@@ -308,8 +308,10 @@ Future<AppointmentResponseModel> queuePauseEmergency(
 
   @GET("patient/users/fetchFamilyMembers/{family_id}")
   Future<List<FamilyMember>> fetchFamilyMembers(
-    @Path("family_id") int familyId,
-  );
+    @Path("family_id") int familyId, {
+    // Clinic staff: the mobile they looked the family up by (server checks it).
+    @Query("mobile") String? mobile,
+  });
 
   @GET("patient/users/getDoctors/{patient_id}")
   Future<List<DoctorDetails>> fetchDoctors(@Path("patient_id") int patientId);

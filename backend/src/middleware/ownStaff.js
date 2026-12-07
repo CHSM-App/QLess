@@ -29,7 +29,9 @@ const OWNS_SQL = {
   availability_id: 'SELECT 1 AS ok FROM doctor_availability WHERE availability_id = @v AND doctor_id = @d',
   leave_id: 'SELECT 1 AS ok FROM doctor_leave WHERE leave_id = @v AND doctor_id = @d',
   recep_id: 'SELECT 1 AS ok FROM receptionist WHERE recep_id = @v AND doctor_id = @d',
-  // a patient (or family member) who has an appointment with this doctor
+  // a patient (or family member) who has an appointment with this doctor.
+  // Patient and member ids overlap, so when the request says which one it
+  // means (user_type) only that kind matches — see checkOne.
   patient_id: 'SELECT TOP 1 1 AS ok FROM appointments WHERE patient_id = @v AND doctor_id = @d',
   // staff see only the prescriptions their own doctor wrote
   prescription_id: 'SELECT 1 AS ok FROM patient_records WHERE prescription_id = @v AND doctor_id = @d',
@@ -74,9 +76,13 @@ async function staffActive(req) {
 
 const BLOCKED = { code: 'DOCTOR_BLOCKED', msg: 'Your account has been blocked. Please contact support.' };
 
-async function owns(name, v, doctorId) {
+async function owns(name, v, doctorId, userType) {
   if (name === 'doctor_id') return v === doctorId;
-  const r = await db.request().input('v', v).input('d', doctorId).query(`/* ownership */ ${OWNS_SQL[name]}`);
+  let text = OWNS_SQL[name];
+  if (name === 'patient_id' && (userType === 1 || userType === 2)) {
+    text += userType === 2 ? ' AND user_type = 2' : ' AND ISNULL(user_type, 1) <> 2';
+  }
+  const r = await db.request().input('v', v).input('d', doctorId).query(`/* ownership */ ${text}`);
   return r.recordset.length > 0;
 }
 
@@ -91,7 +97,8 @@ async function checkOne(req, res, name, raw) {
   if (!doctorId) { res.status(401).json({ msg: 'Session is out of date. Please sign in again.' }); return false; }
   // clinic ids are strings (CL001); every other id is numeric
   const v = name === 'clinic_id' ? String(raw) : Number(raw);
-  if ((name !== 'clinic_id' && !Number.isInteger(v)) || !(await owns(name, v, doctorId))) {
+  const userType = Number(req.body?.user_type ?? req.query?.user_type);
+  if ((name !== 'clinic_id' && !Number.isInteger(v)) || !(await owns(name, v, doctorId, userType))) {
     res.status(403).json({ msg: "You can only access your own clinic's records." });
     return false;
   }

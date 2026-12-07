@@ -29,6 +29,14 @@ const appointmentsSql = require('../../../queries/appointments');
 const router = express.Router();
 require('../../../middleware/ownStaff').params(router); // URL ids (body ids: insert/index.js)
 
+// Inbox owner of an appointment: the patient, or for a family member
+// (user_type 2, patient_id = member_id) the family head, who owns the device.
+const OWNER_COLS = `CASE WHEN a.user_type = 2 THEN ph.patient_id ELSE p.patient_id END AS patient_id,
+       CASE WHEN a.user_type = 2 THEN ph.token ELSE p.token END AS owner_token`;
+const OWNER_JOINS = `LEFT JOIN patients p ON ISNULL(a.user_type, 1) <> 2 AND p.patient_id = a.patient_id
+    LEFT JOIN family_members fm ON a.user_type = 2 AND fm.member_id = a.patient_id
+    LEFT JOIN patients ph ON a.user_type = 2 AND ph.patient_id = fm.family_id`;
+
 router.post('/appointment/queueNext', async (req, res) => {
   const { doctor_id, appointment_id, clinic_id } = req.body;
 
@@ -133,13 +141,10 @@ router.post('/appointment/queueStart', async (req, res) => {
     const allRows = (result.recordsets || [result.recordset || []]).flat();
     const statusRow = allRows.find(r => r && r.success != null) || {};
 
-    /* if (statusRow.success !== 1) {
-         return res.json({
-           success: false,
-           message: statusRow|| 'Queue start failed'
-         });
-       }*/
-
+    // Success returns only token rows; a status row appears only on failure.
+    if (statusRow.success === 0) {
+      return res.json({ success: false, message: statusRow.message || 'Queue start failed' });
+    }
 
     const tokens = allRows
       .filter(r => r && r !== statusRow && r.token && String(r.token).trim() !== '')
@@ -302,19 +307,19 @@ router.post('/appointment/queueStop', async (req, res) => {
     // Skipped patients aren't part of the cancel context above, but they're
     // still left waiting when the queue closes — capture them (before the SP
     // mutates their status) so we can notify them too.
-    const affectedIds = new Set(affectedAppts.map(a => a.patient_id));
+    const affectedIds = new Set(affectedAppts.map(a => a.appointment_id));
     let skippedAppts = [];
     try {
       const skippedRes = await db.request()
         .input('queue_id', queue_id)
         .query(`
-          SELECT a.patient_id, p.token AS owner_token, a.appointment_id
+          SELECT ${OWNER_COLS}, a.appointment_id
           FROM appointments a
-          LEFT JOIN patients p ON a.user_type = 1 AND p.patient_id = a.patient_id
+          ${OWNER_JOINS}
           WHERE a.queue_id = @queue_id AND LOWER(a.status) = 'skipped'
         `);
       skippedAppts = (skippedRes.recordset || [])
-        .filter(r => r.patient_id && !affectedIds.has(r.patient_id));
+        .filter(r => r.patient_id && !affectedIds.has(r.appointment_id));
     } catch (e) {
       log.error('[queueStop] skipped lookup failed: ' + e.message);
     }
@@ -936,6 +941,7 @@ router.post('/walkInBook', async (req, res) => {
       .input('operation', 'IS_BLOCKED')
       .input('doctor_id', doctor_id)
       .input('from_date', appointment_date)
+      .input('clinic_id', clinic_id || null) // leave is per clinic
       .run(doctorLeaveSql);
 
     if (blockRes.recordset?.[0]?.blocked === 1) {
@@ -1110,20 +1116,19 @@ async function closeOneStaleQueue(doctor_id, queue_id) {
 
   // Skipped patients aren't in the cancel context but are still left waiting —
   // capture them before QUEUE_STOP flips their status.
-  const affectedIds = new Set(affected.map(a => a.patient_id));
+  const affectedIds = new Set(affected.map(a => a.appointment_id));
   const doctorName = affected[0]?.doctor_name || 'your doctor';
   try {
     const skippedRes = await db.request()
       .input('queue_id', queue_id)
       .query(`
-        SELECT a.patient_id, p.token AS owner_token, a.appointment_id,
-               a.appointment_date
+        SELECT ${OWNER_COLS}, a.appointment_id, a.appointment_date
         FROM appointments a
-        LEFT JOIN patients p ON a.user_type = 1 AND p.patient_id = a.patient_id
+        ${OWNER_JOINS}
         WHERE a.queue_id = @queue_id AND LOWER(a.status) = 'skipped'
       `);
     for (const r of (skippedRes.recordset || [])) {
-      if (!r.patient_id || affectedIds.has(r.patient_id)) continue;
+      if (!r.patient_id || affectedIds.has(r.appointment_id)) continue;
       affected.push({
         patient_id: r.patient_id,
         token: r.owner_token,
@@ -1156,10 +1161,10 @@ async function closeOneStaleQueue(doctor_id, queue_id) {
 // so this picks up only what's left — keeping the sweep idempotent.
 async function cancelStalePendingAppointments() {
   const res = await db.request().query(`
-    SELECT a.appointment_id, a.doctor_id, a.patient_id, a.appointment_date,
-           p.token AS owner_token, d.name AS doctor_name
+    SELECT a.appointment_id, a.doctor_id, ${OWNER_COLS}, a.appointment_date,
+           d.name AS doctor_name
     FROM appointments a
-    LEFT JOIN patients p     ON a.user_type = 1 AND p.patient_id = a.patient_id
+    ${OWNER_JOINS}
     LEFT JOIN doctor_login d ON d.doctor_id = a.doctor_id
     WHERE a.appointment_date < CAST(GETDATE() AS DATE)
       AND a.status IN ('booked', 'in_progress', 'skipped')

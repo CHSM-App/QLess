@@ -66,6 +66,28 @@ router.get('/fetchFamilyMembers/:family_id', async (req, res) => {
   const { family_id } = req.params;
 
   try {
+    // Staff (walk-in lookup) must know the family head's mobile — the app sends
+    // the number it searched by. Older apps send none: then only a family that
+    // has already visited this doctor. Patients are checked by ownPatient.
+    if (ownStaff.isStaff(req)) {
+      const doctorId = await ownStaff.staffDoctorId(req);
+      const mobile = String(req.query.mobile || '').replace(/\D/g, '').slice(-10);
+      const ok = await db.request()
+        .input('family_id', sql.Int, family_id)
+        .input('mobile', mobile)
+        .input('d', doctorId)
+        .query(`/* ownership */ SELECT 1 AS ok WHERE
+          (@mobile <> '' AND EXISTS (SELECT 1 FROM patients WHERE patient_id = @family_id AND mobile_no = @mobile))
+          OR (@mobile = '' AND EXISTS (
+            SELECT 1 FROM appointments a
+            LEFT JOIN family_members fm ON a.user_type = 2 AND fm.member_id = a.patient_id
+            WHERE a.doctor_id = @d AND (
+              (ISNULL(a.user_type, 1) <> 2 AND a.patient_id = @family_id) OR fm.family_id = @family_id)))`);
+      if (!ok.recordset.length) {
+        return res.status(403).json({ msg: "You can only access your own clinic's records." });
+      }
+    }
+
     const result = await db.request()
       .input('family_id', sql.Int, family_id)
       .query(`
@@ -143,21 +165,24 @@ router.get('/getDoctors/:patient_id', async (req, res) => {
       .run(patientsSql);
 
     const doctors = result.recordset;
-    const today = new Date().toISOString().split('T')[0];
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
-    // One query for every doctor on leave today (same rule as IS_BLOCKED with
-    // no clinic) instead of one round trip per doctor.
-    let onLeave = new Set();
+    // One query for every leave active today instead of one round trip per
+    // doctor. Same rule as IS_BLOCKED: a leave without a clinic covers all of
+    // the doctor's clinics, otherwise only its own.
+    let leaves = [];
     try {
       const r = await db.request()
         .input('today', today)
-        .query(`SELECT DISTINCT doctor_id FROM dbo.doctor_leave
+        .query(`SELECT DISTINCT doctor_id, clinic_id FROM dbo.doctor_leave
                 WHERE is_active = 1 AND @today BETWEEN from_date AND to_date`);
-      onLeave = new Set((r.recordset || []).map(l => l.doctor_id));
+      leaves = r.recordset || [];
     } catch { /* leave flags are best-effort, as before */ }
+    const isOnLeave = (d) => leaves.some(l => l.doctor_id === d.doctor_id &&
+      (!l.clinic_id || !d.clinic_id || String(l.clinic_id) === String(d.clinic_id)));
 
     res.status(200).json(
-      doctors.map(d => ({ ...d, is_on_leave: onLeave.has(d.doctor_id) ? 1 : 0 }))
+      doctors.map(d => ({ ...d, is_on_leave: isOnLeave(d) ? 1 : 0 }))
     );
   } catch (error) {
     res.status(500).json({
@@ -227,11 +252,8 @@ router.get('/appointment/getBookedSlots/:doctor_id/:clinic_id', async (req, res)
     res.status(200).json(result.recordset);
 
   } catch (error) {
-    res.json({
-      success: false,
-      message: 'Error fetching slots',
-      error: error.message
-    });
+    log.error('getBookedSlots error: ' + error.message);
+    res.json({ success: false, message: 'Error fetching slots' });
   }
 });
 
@@ -253,11 +275,8 @@ router.get('/appointment/getAvailability', async (req, res) => {
     });
 
   } catch (error) {
-    res.json({
-      success: false,
-      message: 'Error fetching availability',
-      error: error.message
-    });
+    log.error('getAvailability error: ' + error.message);
+    res.json({ success: false, message: 'Error fetching availability' });
   }
 });
 
@@ -274,7 +293,7 @@ router.get('/getPatientAppointments/:family_id', async (req, res) => {
 
     const result = await request.run(appointmentsSql);
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
     const enrichedAppointments = [];
 

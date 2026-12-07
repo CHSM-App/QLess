@@ -28,16 +28,21 @@ describe('profile updates are owner-only', () => {
     expect((await patientUpdate(authHeader({ role_id: ROLE.DOCTOR, uid: 4 }))).status).toBe(403);
   });
 
+  // OTP proof for a number (changing to it / registering it needs one).
+  const ticketFor = (mobile) => jwt.sign({ mobile, purpose: 'login' }, process.env.JWT_SECRET_KEY, { expiresIn: '5m' });
+
   test('patient updating their own profile goes through', async () => {
     mockDb.respond = ({ target }) => (target === 'sp_patients' ? [{ patient_id: 4 }] : []);
-    const res = await patientUpdate(authHeader({ role_id: ROLE.PATIENT, uid: 4 }));
+    const res = await patientUpdate(authHeader({ role_id: ROLE.PATIENT, uid: 4 }))
+      .field('loginTicket', ticketFor('9000000000'));
     expect(res.status).toBe(200);
     expect(mockDb.callsTo('sp_patients', 'Update')[0].inputs).toMatchObject({ patient_id: '4' });
   });
 
-  test('patient registration (no patient_id) stays open', async () => {
+  test('patient registration (no patient_id) needs no token, only OTP proof', async () => {
     mockDb.respond = ({ target }) => (target === 'sp_patients' ? [{ patient_id: 77 }] : []);
-    const res = await request(app).post('/login/patient').field('name', 'New').field('mobile_no', '9000000001');
+    const res = await request(app).post('/login/patient').field('name', 'New').field('mobile_no', '9123450001')
+      .field('loginTicket', ticketFor('9123450001'));
     expect(res.status).toBe(200);
   });
 
@@ -66,31 +71,23 @@ describe('registration proof of OTP', () => {
   beforeEach(() => {
     mockDb.respond = ({ target }) => (target === 'sp_doctor_login' ? [{ doctor_id: 9, clinic_id: 'CL009' }] : []);
   });
-  afterEach(() => { delete process.env.SIGNUP_REQUIRES_OTP; });
-
-  test('no proof, flag off → allowed (logged), but NO login ticket handed out', async () => {
-    const res = await registerDoctor();
-    expect(res.status).toBe(200);
-    expect(res.body.loginTicket).toBeUndefined();
+  test('no proof → refused before anything is written (doctor and patient)', async () => {
+    expect((await registerDoctor()).status).toBe(401);
+    expect((await request(app).post('/login/patient').field('name', 'P').field('mobile_no', '9123400001')).status).toBe(401);
+    expect(mockDb.calls).toHaveLength(0);
   });
 
   test('valid ticket for this mobile → allowed, ticket echoed for the auto sign-in', async () => {
     const t = ticketFor('9123400000');
     const res = await registerDoctor({ loginTicket: t });
+    expect(res.status).toBe(200);
     expect(res.body.loginTicket).toBe(t);
   });
 
-  test("a ticket for another number is not echoed", async () => {
+  test('a ticket for another number is refused', async () => {
     const res = await registerDoctor({ loginTicket: ticketFor('9999999999') });
-    expect(res.body.loginTicket).toBeUndefined();
-  });
-
-  test('SIGNUP_REQUIRES_OTP=true → no proof is refused before anything is written', async () => {
-    process.env.SIGNUP_REQUIRES_OTP = 'true';
-    expect((await registerDoctor()).status).toBe(401);
-    expect((await request(app).post('/login/patient').field('name', 'P').field('mobile_no', '9123400001')).status).toBe(401);
+    expect(res.status).toBe(401);
     expect(mockDb.calls).toHaveLength(0);
-    expect((await registerDoctor({ loginTicket: ticketFor('9123400000') })).status).toBe(200);
   });
 });
 
@@ -155,27 +152,18 @@ describe('mobile change proof of OTP', () => {
     mockDb.respond = ({ target }) => (target === 'sp_patients' ? [{ patient_id: 4 }]
       : target === 'sp_doctor_login' ? [{ doctor_id: 1, clinic_id: 'CL001' }] : []);
   });
-  afterEach(() => { delete process.env.MOBILE_CHANGE_REQUIRES_OTP; });
-
-  test('flag off → a new number without proof is allowed (logged)', async () => {
-    expect((await patientUpdate('9000000000')).status).toBe(200);
-  });
-
-  test('flag on → a new number without proof is refused, nothing written', async () => {
-    process.env.MOBILE_CHANGE_REQUIRES_OTP = 'true';
+  test('a new number without proof is refused, nothing written', async () => {
     expect((await patientUpdate('9000000000')).status).toBe(401);
     expect((await doctorUpdate('9000000000')).status).toBe(401);
     expect(mockDb.callsTo('sp_patients')).toHaveLength(0);
     expect(mockDb.callsTo('sp_doctor_login')).toHaveLength(0);
   });
 
-  test('flag on → a ticket for the new number lets it through', async () => {
-    process.env.MOBILE_CHANGE_REQUIRES_OTP = 'true';
+  test('a ticket for the new number lets it through', async () => {
     expect((await patientUpdate('9000000000', { loginTicket: ticketFor('9000000000') })).status).toBe(200);
   });
 
-  test('flag on → keeping the signed-in number needs no proof', async () => {
-    process.env.MOBILE_CHANGE_REQUIRES_OTP = 'true';
+  test('keeping the signed-in number needs no proof', async () => {
     expect((await patientUpdate('+91 98765 43210')).status).toBe(200);
   });
 });

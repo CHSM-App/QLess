@@ -15,7 +15,10 @@ Database: SQL Server. `QLess_test_db` doubles as **staging**.
 | `GOOGLE_APPLICATION_CREDENTIALS` | path to the Firebase service-account JSON, **outside the repo** (e.g. `C:\Inetpub\vhosts\vengurlatech.com\secrets\firebase-admin.json`) |
 | `WHATSAPP_API_TOKEN` | SMSala token |
 | `DEMO_ENABLED` / `DEMO_OTP` | store-review accounts only: `DEMO_ENABLED=true` with a non-default `DEMO_OTP`, otherwise `false` |
-| `SIGNUP_REQUIRES_OTP` / `MOBILE_CHANGE_REQUIRES_OTP` | `false` until the app version with the OTP step (Wave 7) is on most phones, then `true`. While `false`, a missing proof is only logged. |
+| `DB_TRUST_SERVER_CERT` | leave unset; `true` only if the production SQL Server uses a self-signed certificate (otherwise the DB connection fails at boot and `/health` shows `db: down`) |
+| `FIXED_OTP`, `OTP_LIMITS_OFF`, `SOCKET_LEGACY_DOCTOR_EVENTS` | **never set in production** — the server refuses to start with them |
+
+Registration and mobile-number changes always require the `/login/verify-otp` ticket (no setting).
 | `UPLOADS_DIR` | user images folder **outside the repo** (see §4) |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | admin panel credential (long, unique) |
 | `ANTHROPIC_API_KEY` | Claude API key for AI report summaries (console.anthropic.com). Unset = feature answers 503 |

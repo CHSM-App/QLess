@@ -75,6 +75,7 @@ class _DoctorProfileSetupScreenState
 
   final _genderKey         = GlobalKey();
   final _specializationKey = GlobalKey();
+  final _locationKey       = GlobalKey();
 
   String  _selectedSpecialization = '';
   String? _selectedGender;
@@ -392,15 +393,6 @@ class _DoctorProfileSetupScreenState
     );
   }
 
-  DoctorDetails _buildLeadTimeModel() {
-    final doctorId        = _savedDoctorId ?? 0;
-    final leadTimeMinutes = _leadHours * 60 + _leadMinutes;
-    return DoctorDetails(
-      doctorId: doctorId,
-      leadTime: _anyQueueEnabled ? leadTimeMinutes : null,
-    );
-  }
-
   // ── Schedule mutations ────────────────────────────────────────────────────
 
   int _toMin(TimeOfDay t) => t.hour * 60 + t.minute;
@@ -594,6 +586,11 @@ class _DoctorProfileSetupScreenState
         _clinicEmailFocus.requestFocus();
         return _showError('Enter a valid email');
       }
+      // Patients find clinics by distance — without a pin it's unreachable.
+      if (_latitude == null || _longitude == null) {
+        _scrollToKey(_locationKey);
+        return _showError('Clinic location is required');
+      }
 
       if (!step2Valid) return;
 
@@ -659,6 +656,9 @@ class _DoctorProfileSetupScreenState
 
       final returnedDoctorId = latestState.doctorId;
       final returnedClinicId = latestState.clinicId;
+      if (latestState.imagesFailed) {
+        _showError('Clinic registered. Photos could not be uploaded — add them later from your profile.');
+      }
 
       if (returnedDoctorId == null || returnedDoctorId <= 0) {
         _showError('Registration failed: could not retrieve Doctor ID.');
@@ -708,10 +708,6 @@ class _DoctorProfileSetupScreenState
     await ref
         .read(doctorSettingsViewModelProvider.notifier)
         .saveDoctorSchedule(_buildScheduleModel(), clinicId: _savedClinicId);
-
-    await ref
-        .read(doctorLoginViewModelProvider.notifier)
-        .updateLeadTime(_buildLeadTimeModel());
 
     final schedErr = ref.read(doctorSettingsViewModelProvider).errorMessage;
     if (schedErr.isNotEmpty) {
@@ -1083,6 +1079,7 @@ class _DoctorProfileSetupScreenState
 
           // Location card
           _SectionCard(
+            key: _locationKey,
             icon: Icons.location_on_outlined,
             iconBg: kAmberLight,
             iconColor: kWarning,

@@ -52,8 +52,9 @@ class DoctorLoginImpl implements DoctorLoginRepository {
       doctorLogin.roleId ?? 0,
       doctorLogin.clinicName ?? "",
       doctorLogin.clinicAddress ?? "",
-      doctorLogin.latitude?.toString() ?? "0",
-      doctorLogin.longitude?.toString() ?? "0",
+      // No location → empty (server stores NULL); "0" pinned the clinic at 0°,0°.
+      doctorLogin.latitude?.toString() ?? "",
+      doctorLogin.longitude?.toString() ?? "",
       doctorLogin.consultationFee != null
           ? doctorLogin.consultationFee.toString()
           : "0",
@@ -171,8 +172,8 @@ class DoctorLoginImpl implements DoctorLoginRepository {
       clinic.doctorId ?? 0,
       clinic.clinicName ?? '',
       clinic.clinicAddress ?? '',
-      clinic.latitude?.toString() ?? '0',
-      clinic.longitude?.toString() ?? '0',
+      clinic.latitude?.toString() ?? '',
+      clinic.longitude?.toString() ?? '',
       clinic.consultationFee?.toString() ?? '0',
       clinic.websiteName ?? '',
       clinic.clinicEmail ?? '',
@@ -194,8 +195,8 @@ class DoctorLoginImpl implements DoctorLoginRepository {
       clinic.doctorId ?? 0,
       clinic.clinicName ?? '',
       clinic.clinicAddress ?? '',
-      clinic.latitude?.toString() ?? '0',
-      clinic.longitude?.toString() ?? '0',
+      clinic.latitude?.toString() ?? '',
+      clinic.longitude?.toString() ?? '',
       clinic.consultationFee?.toString() ?? '0',
       clinic.websiteName ?? '',
       clinic.clinicEmail ?? '',

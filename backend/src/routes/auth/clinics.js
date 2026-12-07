@@ -55,8 +55,8 @@ router.post('/addClinic', auth, authorize(ROLE.DOCTOR), uploadHandler(upload.fie
 			.input('doctor_id', parseInt(doctor_id))
 			.input('clinic_name', clinic_name || null)
 			.input('clinic_address', clinic_address || null)
-			.input('latitude', latitude ? parseFloat(latitude) : null)
-			.input('longitude', longitude ? parseFloat(longitude) : null)
+			.input('latitude', Number(latitude) ? parseFloat(latitude) : null) // ''/'0' = not set
+			.input('longitude', Number(longitude) ? parseFloat(longitude) : null)
 			.input('consultation_fee', consultation_fee ? parseFloat(consultation_fee) : null)
 			.input('website_name', website_name || null)
 			.input('clinic_email', clinic_email || null)
@@ -117,8 +117,8 @@ router.put('/updateClinic', auth, authorize(ROLE.DOCTOR), uploadHandler(upload.f
 			.input('doctor_id', parseInt(doctor_id))
 			.input('clinic_name', clinic_name || null)
 			.input('clinic_address', clinic_address || null)
-			.input('latitude', latitude ? parseFloat(latitude) : null)
-			.input('longitude', longitude ? parseFloat(longitude) : null)
+			.input('latitude', Number(latitude) ? parseFloat(latitude) : null) // ''/'0' = not set
+			.input('longitude', Number(longitude) ? parseFloat(longitude) : null)
 			.input('consultation_fee', consultation_fee ? parseFloat(consultation_fee) : null)
 			.input('website_name', website_name || null)
 			.input('clinic_email', clinic_email || null)

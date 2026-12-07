@@ -372,6 +372,7 @@ class _SectionCard extends StatelessWidget {
   final List<Widget> children;
 
   const _SectionCard({
+    super.key,
     required this.icon,
     required this.iconBg,
     required this.iconColor,

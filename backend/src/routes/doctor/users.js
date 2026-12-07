@@ -253,7 +253,7 @@ router.get('/appointment/getTodayQueue/:doctor_id', async (req, res) => {
     if (statusRow.success !== 1) {
       return res.json({
         success: false,
-        message: statusRow || 'Failed to fetch queue'
+        message: statusRow.message || 'Failed to fetch queue'
       });
     }
 

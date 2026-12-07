@@ -20,6 +20,7 @@ module.exports = {
     { name: 'queue_id', type: 'INT', default: 'NULL' },
     { name: 'from_date', type: 'DATE', default: 'NULL' },
     { name: 'to_date', type: 'DATE', default: 'NULL' },
+    { name: 'clinic_id', type: 'VARCHAR(20)', default: 'NULL' },
   ],
   ops: {
     // One statement, so two queue moves landing together cannot both insert
@@ -155,8 +156,13 @@ BEGIN
         LEFT JOIN family_members fm ON a.user_type = 2 AND fm.member_id = a.patient_id
         LEFT JOIN patients p2       ON fm.family_id = p2.patient_id
         LEFT JOIN doctor_login d    ON d.doctor_id  = a.doctor_id
+        -- same rows sp_doctor_leave APPLY_LEAVE_CANCEL cancels
+        JOIN doctor_time_slots dts  ON dts.slot_id = a.slot_id
+        JOIN doctor_availability da ON da.availability_id = dts.availability_id
         WHERE a.doctor_id = @doctor_id
+          AND (@clinic_id IS NULL OR da.clinic_id = @clinic_id)
           AND a.appointment_date BETWEEN @from_date AND @to_date
+          AND a.appointment_date >= CAST(GETDATE() AS DATE)
           AND a.status IN ('booked', 'in_progress');
         RETURN;
     END

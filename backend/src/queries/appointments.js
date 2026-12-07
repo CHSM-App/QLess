@@ -537,9 +537,19 @@ BEGIN
             --------------------------------------------------
             -- UPDATE APPOINTMENT STATUS
             --------------------------------------------------
+            -- Only a still-pending appointment: a second cancel (or one on a
+            -- completed / in-progress visit) must not touch it or the count.
             UPDATE appointments
             SET status = 'cancelled'
-            WHERE appointment_id = @appointment_id;
+            WHERE appointment_id = @appointment_id
+                  AND status IN ( 'booked', 'skipped' );
+
+            IF @@ROWCOUNT = 0
+            BEGIN
+                SELECT 0 AS success,
+                       'This appointment can no longer be cancelled' AS message;
+                RETURN;
+            END
 
             --------------------------------------------------
             -- REDUCE QUEUE COUNT
@@ -998,6 +1008,13 @@ BEGIN
             WHERE doctor_id = @doctor_id
                   AND queue_id = @queue_id
                   AND queue_date = CAST(GETDATE() AS DATE);
+
+            -- No status row on success (only token rows); a failure says so.
+            IF @@ROWCOUNT = 0
+            BEGIN
+                SELECT 0 AS success, 'Queue not found for today' AS message;
+                RETURN;
+            END
 
             --MERGE doctor_queue AS dq
             --USING
@@ -3274,8 +3291,12 @@ BEGIN
             --------------------------------------------------
             -- VALIDATE APPOINTMENT
             --------------------------------------------------
+            -- Doctor and clinic come from the appointment, never the request:
+            -- the new slot must belong to the same doctor the visit is with.
             SELECT @old_booking_type = booking_type,
-                   @old_status = status
+                   @old_status = status,
+                   @doctor_id = doctor_id,
+                   @clinic_id = clinic_id
             FROM appointments
             WHERE appointment_id = @appointment_id;
 
@@ -3299,17 +3320,27 @@ BEGIN
             --------------------------------------------------
             -- BLOCK INVALID STATUS
             --------------------------------------------------
-            IF @old_status IN ( 'completed', 'cancelled' )
+            -- Only a still-booked visit ('CancleD' = cancelled by doctor,
+            -- in_progress / skipped / completed are all past rescheduling).
+            IF ISNULL(@old_status, '') <> 'booked'
             BEGIN
                 SELECT 0 AS success,
-                       'Cannot reschedule completed/cancelled appointment' AS message;
+                       'Only a booked appointment can be rescheduled' AS message;
+                RETURN;
+            END
+
+            IF @appointment_date < CAST(GETDATE() AS DATE)
+            BEGIN
+                SELECT 0 AS success,
+                       'Cannot reschedule to a past date' AS message;
                 RETURN;
             END
 
             --------------------------------------------------
             -- VALIDATE SLOT AVAILABILITY
             --------------------------------------------------
-            SELECT @slot_duration = ts.slot_duration,
+            SELECT @slot_id = ts.slot_id,
+                   @slot_duration = ts.slot_duration,
                    @slot_start = ts.start_time,
                    @slot_end = ts.end_time
             FROM doctor_time_slots ts
@@ -3319,6 +3350,7 @@ BEGIN
                   AND da.is_enabled = 1
                   AND da.day_of_week = DATENAME(WEEKDAY, @appointment_date)
                   AND ts.booking_mode = 2
+                  AND (da.clinic_id = @clinic_id OR da.clinic_id IS NULL OR @clinic_id IS NULL)
                   AND @start_time >= ts.start_time
                   AND @start_time < ts.end_time;
 
@@ -3366,6 +3398,7 @@ BEGIN
             UPDATE appointments
             SET appointment_date = @appointment_date,
                 symptoms = @symptoms,
+                slot_id = @slot_id,
                 start_time = @start_time,
                 end_time = DATEADD(MINUTE, @slot_duration, @start_time),
                 status = 'booked'
@@ -4403,12 +4436,17 @@ BEGIN
                    a.appointment_date,
                    a.start_time,
                    d.name AS doctor_name,
-                   p.token AS patient_token
+                   -- family members share the head's device token
+                   CASE WHEN a.user_type = 2 THEN ph.token ELSE p.token END AS patient_token
             FROM appointments a
                 INNER JOIN doctor_login d
                     ON d.doctor_id = a.doctor_id
-                INNER JOIN patients p
-                    ON p.patient_id = a.patient_id
+                LEFT JOIN patients p
+                    ON a.user_type <> 2 AND p.patient_id = a.patient_id
+                LEFT JOIN family_members fm
+                    ON a.user_type = 2 AND fm.member_id = a.patient_id
+                LEFT JOIN patients ph
+                    ON a.user_type = 2 AND ph.patient_id = fm.family_id
             WHERE a.appointment_date = CAST(DATEADD(DAY, 1, GETDATE()) AS DATE)
               AND a.status = 'booked'
             ORDER BY a.queue_number;
@@ -4524,6 +4562,7 @@ BEGIN
                        AND a.user_type = 2
             WHERE CAST(a.appointment_date AS DATE) = CAST(DATEADD(DAY, -1, GETDATE()) AS DATE)
                   AND a.status = 'completed'
+                  AND ISNULL(a.is_reviewed, 0) = 0
             ORDER BY a.queue_number;
         END
 

@@ -56,7 +56,9 @@ router.post('/send-otp', otpSendLimiter, async (req, res) => {
 		// WA_ENABLED=true (Meta Cloud API) means delivery works: no fixed code
 		// unless FIXED_OTP is set explicitly.
 		const waEnabled = waConfig.enabled();
-		const fixedOtp = process.env.FIXED_OTP ?? (waEnabled ? '' : '123456');
+		// Production never falls back to the shared code — only an explicit FIXED_OTP.
+		const fixedOtp = process.env.FIXED_OTP
+			?? (waEnabled || process.env.NODE_ENV === 'production' ? '' : '123456');
 
 		if (!fixedOtp && !waEnabled && !process.env.WHATSAPP_API_TOKEN) {
 			return res.status(500).json({

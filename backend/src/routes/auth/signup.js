@@ -49,7 +49,6 @@ router.post('/doctor', uploadHandler(upload.fields([{
 			license_no,
 			experience,
 			specialization,
-			role_id,
 			clinic_name,
 			clinic_address,
 			latitude,
@@ -86,13 +85,15 @@ router.post('/doctor', uploadHandler(upload.fields([{
 		request.input("license_no", license_no);
 		request.input("experience", experience);
 		request.input("specialization", specialization);
-		request.input("role_id", role_id);
+		request.input("role_id", ROLE.DOCTOR); // never trust a client role here
 		request.input("gender_id", gender_id);
 
 		request.input("clinic_name", clinic_name);
 		request.input("clinic_address", clinic_address);
-		request.input("latitude", latitude);
-		request.input("longitude", longitude);
+		// Unset location arrives as "" (or "0" from older apps): store NULL, not 0°,0°.
+		const coord = (v) => (v === undefined || v === null || v === '' || Number(v) === 0 ? null : v);
+		request.input("latitude", coord(latitude));
+		request.input("longitude", coord(longitude));
 		request.input("consultation_fee", consultation_fee);
 		request.input("website_name", website_name);
 		request.input("clinic_email", clinic_email);
@@ -108,6 +109,8 @@ router.post('/doctor', uploadHandler(upload.fields([{
 			// row.success === 0 means the SP rejected it (duplicate mobile, etc.)
 			// — surface its message as a 400 so the app can show it to the user.
 			const isRejection = row?.success === 0;
+			if (row?.error_detail) log.error('doctor upsert rejected: ' + row.error_detail);
+			await cleanupFiles(req).catch(() => { });
 			return res.status(isRejection ? 400 : 500).json({
 				success: false,
 				message: row?.message || 'Failed to save doctor'
@@ -116,6 +119,12 @@ router.post('/doctor', uploadHandler(upload.fields([{
 
 		let doctorImageUrl = null;
 		let clinicImageUrls = [];
+		let imagesFailed = false;
+
+		// The doctor row exists from here on. A photo that fails to save must not
+		// fail the request: the app would retry, hit "Mobile number already
+		// exists" and be stuck. Photos can be added again from the profile.
+		try {
 
 		// =========================
 		// 2️⃣ DOCTOR IMAGE
@@ -179,6 +188,12 @@ router.post('/doctor', uploadHandler(upload.fields([{
 			}
 		}
 
+		} catch (imgErr) {
+			imagesFailed = true;
+			log.error(`doctor ${returnedDoctorId} saved but images failed: ${imgErr.message}`);
+			await cleanupFiles(req).catch(() => { });
+		}
+
 		// The app signs the new doctor in right after registering with the
 		// ticket /verify-otp gave it — echoed back only when it is valid for this
 		// mobile. (This route used to mint a fresh ticket for whatever mobile was
@@ -195,6 +210,7 @@ router.post('/doctor', uploadHandler(upload.fields([{
 			clinic_images: clinicImageUrls,
 			clinic_image: clinicImageUrls[0] || null,
 			message: operation === "Update" ? "Updated" : "Created",
+			...(imagesFailed ? { images_failed: true } : {}),
 			...(loginTicket ? { loginTicket } : {})
 		});
 
@@ -255,6 +271,7 @@ router.post('/patient', uploadHandler(upload.single("image")), async (req, res) 
 		const returnedPatientId = result.recordset?.[0]?.patient_id;
 
 		if (!returnedPatientId) {
+			await cleanupFiles(req).catch(() => { });
 			return res.status(500).json({
 				success: false,
 				message: "Patient failed"

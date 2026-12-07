@@ -23,6 +23,8 @@ class DoctorLoginState {
   final String? clinicName;
   final String? clinicId;
   final String? loginTicket;
+  // Registration saved the doctor but not the photos (server images_failed).
+  final bool imagesFailed;
   final int? leadTimeMinutes;
   final AsyncValue<List<DoctorDetails>> phoneCheckResult;
   final AsyncValue<List<Medicine>>? medicines;
@@ -40,6 +42,7 @@ class DoctorLoginState {
     this.doctorId,
     this.clinicId,
     this.loginTicket,
+    this.imagesFailed = false,
     this.clinicName,
     this.leadTimeMinutes,
     this.phoneCheckResult = const AsyncValue.data([]),
@@ -59,6 +62,7 @@ class DoctorLoginState {
     int? doctorId,
     String? clinicId,
     String? loginTicket,
+    bool? imagesFailed,
     String? clinicName,
     int? leadTimeMinutes,
     bool clearError = false,
@@ -78,6 +82,7 @@ class DoctorLoginState {
       token: token ?? this.token,
       clinicId: clinicId ?? this.clinicId,
       loginTicket: loginTicket ?? this.loginTicket,
+      imagesFailed: imagesFailed ?? this.imagesFailed,
       leadTimeMinutes: leadTimeMinutes ?? this.leadTimeMinutes,
       clinicName: clinicName ?? this.clinicName,
       phoneCheckResult: phoneCheckResult ?? this.phoneCheckResult,
@@ -200,6 +205,7 @@ class DoctorLoginViewmodel extends StateNotifier<DoctorLoginState> {
         doctorId: doctorId, // stored on state for the screen to read
         clinicId: clinicId,
         loginTicket: echoedTicket,
+        imagesFailed: result['images_failed'] == true,
         clearError: true,
       );
     } catch (e) {
@@ -224,36 +230,9 @@ class DoctorLoginViewmodel extends StateNotifier<DoctorLoginState> {
           );
           return;
         }
-
-        // Some backend flows create doctor/clinic records but still return 500
-        // with { success: false, message: "Doctor creation failed" }.
-        // Reconcile using mobile lookup so registration can proceed safely.
-        final String rawMessage = (data['message'] ?? '').toString().toLowerCase();
-        if (rawMessage.contains('doctor creation failed') &&
-            (doctorLogin.mobile ?? '').trim().isNotEmpty) {
-          try {
-            final existing = await usecase.checkPhoneDoctor(
-              doctorLogin.mobile!.trim(),
-            );
-            if (existing.isNotEmpty) {
-              final d = existing.first;
-              if (d.clinicId != null &&
-                  d.clinicId!.trim().isNotEmpty &&
-                  d.clinicId!.trim().toLowerCase() != 'null') {
-                await TokenStorage.saveValue('clinic_id', d.clinicId!);
-              }
-              state = state.copyWith(
-                isLoading: false,
-                doctorId: d.doctorId,
-                clinicId: d.clinicId,
-                clearError: true,
-              );
-              return;
-            }
-          } catch (_) {
-            // fall through to original error handling
-          }
-        }
+        // (The server no longer fails after creating the doctor — a photo
+        // error returns success with images_failed — so there is nothing to
+        // reconcile by mobile here.)
       }
       state = state.copyWith(isLoading: false, error: _extractErrorMessage(e));
     }

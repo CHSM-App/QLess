@@ -87,6 +87,7 @@ router.post('/addDoctorLeave', async (req, res) => {
       .input('doctor_id', doctor_id)
       .input('from_date', from_date)
       .input('to_date', to_date)
+      .input('clinic_id', clinic_id || null)
       .run(notificationsSql);
 
     const affectedAppts = [];
@@ -108,6 +109,7 @@ router.post('/addDoctorLeave', async (req, res) => {
       .input('doctor_id', doctor_id)
       .input('from_date', from_date)
       .input('to_date', to_date)
+      .input('clinic_id', clinic_id || null) // only this clinic's bookings
       .run(doctorLeaveSql);
 
     // PASS 3.5 — normalize status to 'CancleD' so the patient app shows

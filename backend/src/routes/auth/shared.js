@@ -72,31 +72,27 @@ function otpProofError(mobile, { loginTicket, otp } = {}) {
 
 /**
  * Registration (Insert) and a profile Update that changes the mobile number
- * must come with OTP proof for that number. Until the app version that sends
- * it is out (flag env var = 'true'), a missing proof is only logged.
+ * must come with OTP proof for that number — the app's OTP step alone proves
+ * nothing to a caller that skips the app. Always enforced.
  * Returns false after answering 401 itself.
  */
-async function checkOtpProof(req, res, mobile, flag, what) {
+async function checkOtpProof(req, res, mobile) {
 	const proofError = otpProofError(mobile, req.body || {});
 	if (!proofError) return true;
-	if (process.env[flag] === 'true') {
-		await cleanupFiles(req).catch(() => { });
-		res.status(401).json({ error: proofError });
-		return false;
-	}
-	log.warn(`${what} without OTP proof (${proofError}) for ${normalizeMobile(mobile)} — allowed until ${flag}=true`);
-	return true;
+	await cleanupFiles(req).catch(() => { });
+	res.status(401).json({ error: proofError });
+	return false;
 }
 
 function checkSignupProof(req, res, mobile) {
-	return checkOtpProof(req, res, mobile, 'SIGNUP_REQUIRES_OTP', 'registration');
+	return checkOtpProof(req, res, mobile);
 }
 
 // Call after requireOwnProfile (req.user is set). No mobile in the body, or
 // the signed-in number itself, needs no proof.
 function checkMobileChangeProof(req, res, mobile) {
 	if (!mobile || normalizeMobile(mobile) === normalizeMobile(req.user.mobile)) return true;
-	return checkOtpProof(req, res, mobile, 'MOBILE_CHANGE_REQUIRES_OTP', 'mobile change');
+	return checkOtpProof(req, res, mobile);
 }
 
 function generateRefreshToken() {

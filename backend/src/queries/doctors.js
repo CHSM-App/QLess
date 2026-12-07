@@ -54,6 +54,14 @@ BEGIN
             ROLLBACK TRANSACTION;
             RETURN;
         END
+        -- An admin-rejected/blocked doctor (active_status <> 0) must not get a
+        -- fresh, unblocked account by registering the same number again.
+        IF EXISTS (SELECT 1 FROM dbo.doctor_login WHERE mobile = @mobile)
+        BEGIN
+            SELECT 0 AS success, 'This mobile number is blocked. Please contact support.' AS message;
+            ROLLBACK TRANSACTION;
+            RETURN;
+        END
 		IF EXISTS (
     SELECT 1 FROM dbo.receptionist
     WHERE mobile_no = @mobile AND active_status = 1
@@ -66,8 +74,9 @@ END
 
         DECLARE @next_no INT;
         SELECT @next_no = ISNULL(MAX(CAST(SUBSTRING(clinic_id,3,10) AS INT)),0) + 1
-        FROM dbo.clinics WHERE clinic_id LIKE 'CL%';
-        SET @clinic_id = 'CL' + RIGHT('000' + CAST(@next_no AS NVARCHAR), 3);
+        FROM dbo.clinics WITH (UPDLOCK, HOLDLOCK) WHERE clinic_id LIKE 'CL%'; -- serialize concurrent sign-ups
+        -- CL001..CL999, then CL1000… (a 3-digit RIGHT() wrapped to CL000)
+        SET @clinic_id = 'CL' + CASE WHEN @next_no < 1000 THEN RIGHT('000' + CAST(@next_no AS NVARCHAR), 3) ELSE CAST(@next_no AS NVARCHAR) END;
 
         INSERT INTO dbo.clinics
             (clinic_id, clinic_name, clinic_address, latitude, longitude,
@@ -101,7 +110,8 @@ END
     END TRY
     BEGIN CATCH
         ROLLBACK TRANSACTION;
-        SELECT ERROR_MESSAGE() AS ErrorMessage, ERROR_LINE() AS ErrorLine;
+        -- success 0 → the route answers 400 with message and logs error_detail
+        SELECT 0 AS success, 'Could not save the doctor. Please try again.' AS message, ERROR_MESSAGE() AS error_detail;
     END CATCH
     RETURN;
 END
@@ -129,8 +139,8 @@ BEGIN
         SET clinic_name = @clinic_name, clinic_address = @clinic_address,
             latitude = @latitude, longitude = @longitude,
             consultation_fee = @consultation_fee, website_name = @website_name,
-            clinic_email = @clinic_email, clinic_contact = @clinic_contact,
-            image_url = @image_url
+            clinic_email = @clinic_email, clinic_contact = @clinic_contact
+            -- image_url is not sent by the profile edit: setting it here wiped it
         WHERE clinic_id = (SELECT clinic_id FROM dbo.doctor_login WHERE doctor_id = @doctor_id);
 
         COMMIT TRANSACTION;
@@ -141,7 +151,7 @@ BEGIN
     END TRY
     BEGIN CATCH
         ROLLBACK TRANSACTION;
-        SELECT ERROR_MESSAGE() AS ErrorMessage, ERROR_LINE() AS ErrorLine;
+        SELECT 0 AS success, 'Could not save the doctor. Please try again.' AS message, ERROR_MESSAGE() AS error_detail;
     END CATCH
     RETURN;
 END
@@ -345,8 +355,8 @@ BEGIN
 
         DECLARE @next_no2 INT;
         SELECT @next_no2 = ISNULL(MAX(CAST(SUBSTRING(clinic_id,3,10) AS INT)),0) + 1
-        FROM dbo.clinics WHERE clinic_id LIKE 'CL%';
-        SET @clinic_id = 'CL' + RIGHT('000' + CAST(@next_no2 AS NVARCHAR), 3);
+        FROM dbo.clinics WITH (UPDLOCK, HOLDLOCK) WHERE clinic_id LIKE 'CL%'; -- serialize concurrent sign-ups
+        SET @clinic_id = 'CL' + CASE WHEN @next_no2 < 1000 THEN RIGHT('000' + CAST(@next_no2 AS NVARCHAR), 3) ELSE CAST(@next_no2 AS NVARCHAR) END;
 
         INSERT INTO dbo.clinics
             (clinic_id, clinic_name, clinic_address, latitude, longitude,

@@ -92,6 +92,7 @@ router.post('/appointment/book', async (req, res) => {
       .input('operation', 'IS_BLOCKED')
       .input('doctor_id', doctor_id)
       .input('from_date', appointment_date)
+      .input('clinic_id', clinic_id || null) // leave is per clinic
       .run(doctorLeaveSql);
 
     if (blockRes.recordset?.[0]?.blocked === 1) {
@@ -147,36 +148,40 @@ router.post('/appointment/book', async (req, res) => {
     res.json({ success: booked, message: result.recordset[0].message });
 
   } catch (error) {
-    res.json({
-      success: false,
-      message: 'Booking failed',
-      error: error.message
-    });
+    log.error('appointment/book error: ' + error.message);
+    res.json({ success: false, message: 'Booking failed' });
   }
 });
 
-router.post('/appointment/cancel', async (req, res) => {
-  const { appointment_id } = req.body;
-
+// Both cancel routes: success only when the SQL cancelled it (a second
+// cancel, or one on a completed visit, answers success 0), then refresh the
+// doctor's queue screen.
+async function cancelAppointment(req, res, appointment_id) {
   try {
+    const dr = await db.request()
+      .input('appointment_id', appointment_id)
+      .query('SELECT TOP 1 doctor_id FROM appointments WHERE appointment_id = @appointment_id');
+    const doctor_id = dr.recordset?.[0]?.doctor_id ?? null;
+
     const result = await db.request()
       .input('operation', 'CANCEL_APPOINTMENT')
       .input('appointment_id', appointment_id)
       .run(appointmentsSql);
 
-    res.json({
-      success: true,
-      message: result.recordset?.[0]?.message || 'Appointment cancelled successfully'
+    const row = result.recordset?.[0] || {};
+    const success = row.success === 1;
+    if (success) emitQueueUpdate(req, 'patient_cancelled', doctor_id);
+    return res.json({
+      success,
+      message: row.message || (success ? 'Appointment cancelled successfully' : 'Cancel failed'),
     });
-
   } catch (error) {
-    res.json({
-      success: false,
-      message: 'Cancel failed',
-      error: error.message
-    });
+    log.error('cancel appointment error: ' + error.message);
+    return res.status(500).json({ success: false, message: 'Error while cancelling appointment' });
   }
-});
+}
+
+router.post('/appointment/cancel', (req, res) => cancelAppointment(req, res, req.body.appointment_id));
 
 router.post('/appointment/queueStatus', async (req, res) => {
   const { doctor_id, appointment_date } = req.body;
@@ -195,11 +200,8 @@ router.post('/appointment/queueStatus', async (req, res) => {
     });
 
   } catch (error) {
-    res.json({
-      success: false,
-      message: 'Error fetching queue',
-      error: error.message
-    });
+    log.error('appointment/queueStatus error: ' + error.message);
+    res.json({ success: false, message: 'Error fetching queue' });
   }
 });
 
@@ -340,10 +342,13 @@ router.post('/rescheduleAppointment', async (req, res) => {
 
       .run(appointmentsSql);
 
-    emitQueueUpdate(req, 'rescheduled', doctor_id);
+    // The app trusts this flag: "Slot already booked" must not read as success.
+    const row = result.recordset?.[0] || {};
+    const success = row.success === 1;
+    if (success) emitQueueUpdate(req, 'rescheduled', doctor_id);
     res.status(200).json({
-      success: true,
-      message: result.recordset[0]?.message || 'Operation completed'
+      success,
+      message: row.message || (success ? 'Appointment rescheduled successfully' : 'Reschedule failed')
     });
 
   } catch (error) {
@@ -355,38 +360,7 @@ router.post('/rescheduleAppointment', async (req, res) => {
   }
 });
 
-router.post('/cancelAppointment/:appointment_id', async (req, res) => {
-  const { appointment_id } = req.params;
-
-  try {
-    // Look up doctor_id before cancelling so we can notify the room.
-    let doctor_id = null;
-    try {
-      const dr = await db.request()
-        .input('appointment_id', appointment_id)
-        .query('SELECT TOP 1 doctor_id FROM appointments WHERE appointment_id = @appointment_id');
-      doctor_id = dr.recordset?.[0]?.doctor_id ?? null;
-    } catch (_) { }
-
-    const result = await db.request()
-      .input('operation', 'CANCEL_APPOINTMENT')
-      .input('appointment_id', appointment_id)
-      .run(appointmentsSql);
-
-    emitQueueUpdate(req, 'patient_cancelled', doctor_id);
-    res.status(200).json({
-      success: result.recordset[0]?.success || true,
-      message: result.recordset[0]?.message || 'Appointment cancelled successfully'
-    });
-
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: 'Error while cancelling appointment',
-      error: error.message
-    });
-  }
-});
+router.post('/cancelAppointment/:appointment_id', (req, res) => cancelAppointment(req, res, req.params.appointment_id));
 
 
 // PATIENT MARKS THEMSELVES ARRIVED AT CLINIC AFTER BEING SKIPPED —
@@ -523,7 +497,8 @@ router.get('/getPatientAppointments/:family_id', async (req, res) => {
 
     const result = await request.run(appointmentsSql);
 
-    const today = new Date().toISOString().split('T')[0];
+    // IST day (toISOString is UTC: yesterday until 05:30 IST)
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
     const enrichedAppointments = [];
 

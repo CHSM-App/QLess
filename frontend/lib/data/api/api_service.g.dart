@@ -1462,9 +1462,13 @@ class _ApiService implements ApiService {
   }
 
   @override
-  Future<List<FamilyMember>> fetchFamilyMembers(int familyId) async {
+  Future<List<FamilyMember>> fetchFamilyMembers(
+    int familyId, {
+    String? mobile,
+  }) async {
     final _extra = <String, dynamic>{};
-    final queryParameters = <String, dynamic>{};
+    final queryParameters = <String, dynamic>{r'mobile': mobile};
+    queryParameters.removeWhere((k, v) => v == null);
     final _headers = <String, dynamic>{};
     const Map<String, dynamic>? _data = null;
     final _options = _setStreamType<List<FamilyMember>>(

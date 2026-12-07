@@ -17,8 +17,10 @@ const sqlConfig = {
   port: parseInt(process.env.DB_PORT, 10) || 1433,
   options: {
     encrypt: true,
-    // Self-signed certs only acceptable outside production.
-    trustServerCertificate: true,
+    // Production verifies the server's certificate (an unverified TLS link can
+    // be intercepted). DB_TRUST_SERVER_CERT=true is the explicit opt-out for a
+    // self-signed production server; dev/test always trust.
+    trustServerCertificate: process.env.DB_TRUST_SERVER_CERT === 'true' || process.env.NODE_ENV !== 'production',
   },
   pool: {
     max: parseInt(process.env.DB_POOL_MAX, 10) || 20,

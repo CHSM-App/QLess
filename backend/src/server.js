@@ -2,7 +2,7 @@ const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
 // Validate required environment variables at startup
-const REQUIRED_ENV = ['DB_SERVER', 'DB_USER', 'DB_PASSWORD', 'DB_NAME', 'JWT_SECRET_KEY', 'CORS_ORIGINS'];
+const REQUIRED_ENV = ['DB_SERVER', 'DB_USER', 'DB_PASSWORD', 'DB_NAME', 'JWT_SECRET_KEY', 'CORS_ORIGINS', 'PUBLIC_BASE_URL'];
 const missing = REQUIRED_ENV.filter((key) => !process.env[key]);
 if (missing.length > 0) {
   console.error(`[startup] Missing required environment variables: ${missing.join(', ')}`);
@@ -22,9 +22,20 @@ const weakDemo = demoEnabled() && (demoOtp() === DEFAULT_OTP || demoOtp().length
 if (weakDemo) {
   console.error('[startup] DEMO_ENABLED=true needs a non-default DEMO_OTP of 6+ digits.');
 }
+// Testing switches that must never reach production.
+const UNSAFE_IN_PRODUCTION = {
+  FIXED_OTP: 'every number would sign in with one shared OTP',
+  OTP_LIMITS_OFF: 'OTP sends (paid WhatsApp messages) would be unlimited',
+  SOCKET_LEGACY_DOCTOR_EVENTS: 'anyone could flip a doctor online/offline',
+};
+const unsafe = Object.keys(UNSAFE_IN_PRODUCTION).filter((key) =>
+  key === 'FIXED_OTP' ? !!process.env[key] : process.env[key] === 'true');
+if (process.env.NODE_ENV === 'production') {
+  for (const key of unsafe) console.error(`[startup] ${key} is set: ${UNSAFE_IN_PRODUCTION[key]}. Remove it from .env.`);
+}
 // In production a missing or weak secret is fatal: booting anyway would sign
 // every session with a guessable key. Dev and test only warn.
-if (process.env.NODE_ENV === 'production' && (missing.length > 0 || weakSecret || weakDemo)) {
+if (process.env.NODE_ENV === 'production' && (missing.length > 0 || weakSecret || weakDemo || unsafe.length > 0)) {
   console.error('[startup] Refusing to start in production with the configuration errors above.');
   process.exit(1);
 }

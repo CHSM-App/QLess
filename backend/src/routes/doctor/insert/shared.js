@@ -326,13 +326,13 @@ function formatApptTime(t) {
   if (!t) return '';
   let h, m;
   if (t instanceof Date) {
-    // node-mssql returns a TIME column as a Date pinned to 1970-01-01 whose
-    // LOCAL wall-clock equals the stored value (tedious builds it from the
-    // server TZ), so read it back with getHours/getMinutes — NOT getUTC* and
-    // NOT String()+split('T') (a Date's toString has no 'T', yielding NaN).
+    // node-mssql returns a TIME column as a Date pinned to 1970-01-01. tedious
+    // defaults to useUTC: true (db.js does not override it), so the stored
+    // wall-clock is the UTC time: 09:00 arrives as 1970-01-01T09:00Z. Local
+    // getHours() would add the server's offset (+5:30 on an IST host).
     if (isNaN(t.getTime())) return '';
-    h = t.getHours();
-    m = t.getMinutes();
+    h = t.getUTCHours();
+    m = t.getUTCMinutes();
   } else {
     let s = String(t);
     if (s.includes('T')) s = s.split('T')[1].split('.')[0];

@@ -264,14 +264,29 @@ router.post('/insertPrescription', async (req, res) => {
 
     saved = true;
 
+    // Inbox + push owner: for a family member (user_type 2, patient_id is a
+    // member_id) that is the family head, who owns the device and the inbox.
+    let ownerId = patient_id;
+    if (Number(user_type) === 2) {
+      try {
+        const fam = await db.request()
+          .input('member_id', sql.Int, parseInt(patient_id))
+          .query('SELECT TOP 1 family_id FROM family_members WHERE member_id = @member_id');
+        ownerId = fam.recordset?.[0]?.family_id ?? null;
+      } catch (lookupErr) {
+        ownerId = null;
+        log.error('[insertPrescription] family head lookup failed: ' + lookupErr.message);
+      }
+    }
+
     // sp_prescription doesn't always echo the patient's FCM token. Fallback is a
     // direct read from patients.token (same column populated by sp_doctor_login's
     // 'saveFirebaseToken' op for role='patient', and used in the reverse lookup
     // at the top of this file).
-    if (!patientToken) {
+    if (!patientToken && ownerId) {
       try {
         const tokenLookup = await db.request()
-          .input('patient_id', patient_id)
+          .input('patient_id', ownerId)
           .query('SELECT TOP 1 token FROM patients WHERE patient_id = @patient_id');
         patientToken = tokenLookup.recordset?.[0]?.token || null;
         log.debug('[insertPrescription] token fetched via patients fallback: ' + (patientToken ? '[REDACTED]' : 'null'));
@@ -294,7 +309,7 @@ router.post('/insertPrescription', async (req, res) => {
         `Your appointment with ${drLabel} is complete. Tap to leave a review.`;
 
       await insertNotification(
-        patient_id, reviewTitle, reviewBody, 'rating', appointment_id,
+        ownerId, reviewTitle, reviewBody, 'rating', appointment_id,
       );
 
       if (patientToken) {
@@ -320,8 +335,8 @@ router.post('/insertPrescription', async (req, res) => {
     const presTitle = 'Prescription Assigned';
     const presBody = 'Doctor has assigned prescription to you. Please review it.';
 
-    // Inbox row first — patient_id is already known here, no token lookup needed.
-    await insertNotification(patient_id, presTitle, presBody, 'prescription', prescription_id);
+    // Inbox row first — the owner is already known here, no token lookup needed.
+    await insertNotification(ownerId, presTitle, presBody, 'prescription', prescription_id);
 
     if (patientToken) {
       try {
