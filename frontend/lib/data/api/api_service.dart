@@ -279,6 +279,11 @@ Future<AppointmentResponseModel> queuePauseEmergency(
     @Body() AppointmentRequestModel appointmentRequest,
   );
 
+  @POST("doctor/insert/appointment/reschedule")
+  Future<AppointmentResponseModel> rescheduleByDoctor(
+    @Body() Map<String, dynamic> body,
+  );
+
   @POST("doctor/insert/walkInBook")
   Future<AppointmentResponseModel> walkInBook(
     @Body() Map<String, dynamic> body,

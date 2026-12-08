@@ -90,6 +90,30 @@ class _DoctorEditProfilePageState extends ConsumerState<DoctorEditProfilePage> {
     'Dermatology',
     'Pediatrics',
     'Orthopedics',
+    'Neurologist',
+    'Gynecologist',
+    'Dentist',
+    'Ophthalmologist',
+    'ENT Specialist',
+    'Psychiatrist',
+    'Psychologist',
+    'Gastroenterologist',
+    'Nephrologist',
+    'Urologist',
+    'Pulmonologist',
+    'Endocrinologist',
+    'Oncologist',
+    'Rheumatologist',
+    'Hematologist',
+    'Radiologist',
+    'Pathologist',
+    'Surgeon',
+    'Plastic Surgeon',
+    'Cardiothoracic Surgeon',
+    'Neurosurgeon',
+    'Anesthesiologist',
+    'Dermatopathologist',
+    'Dietitian',
   ];
   final _genders = const ['Male', 'Female', 'Other'];
 
@@ -170,17 +194,12 @@ class _DoctorEditProfilePageState extends ConsumerState<DoctorEditProfilePage> {
   void _applySpec(DoctorDetails d) {
     final s = d.specialization?.trim().toLowerCase();
     if (s == null || s.isEmpty) return;
-    const specMap = {
-      'general': 'General Physician',
-      'general physician': 'General Physician',
-      'cardiology': 'Cardiology',
-      'dermatology': 'Dermatology',
-      'pediatrics': 'Pediatrics',
-      'orthopedics': 'Orthopedics',
-    };
-    final mapped = specMap[s];
-    if (mapped != null && _specs.contains(mapped)) {
-      setState(() => _selectedSpec = mapped);
+    final key = s == 'general' ? 'general physician' : s;
+    for (final spec in _specs) {
+      if (spec.toLowerCase() == key) {
+        setState(() => _selectedSpec = spec);
+        return;
+      }
     }
   }
 

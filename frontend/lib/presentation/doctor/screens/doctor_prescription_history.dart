@@ -7,6 +7,8 @@ import 'package:qless/presentation/doctor/providers/doctor_view_model_provider.d
 import 'package:qless/presentation/doctor/screens/doctor_precriptionentry_screen.dart' show PatientVisitHistoryList;
 import 'package:qless/presentation/patient/screens/patient_prescription_list.dart';
 import 'package:qless/presentation/patient/screens/print_prescription_screen.dart';
+import 'package:qless/presentation/doctor/widgets/patient_photos_section.dart';
+import 'package:qless/presentation/doctor/widgets/payment_section.dart';
 import 'package:qless/presentation/shared/widgets/skeleton.dart';
 import 'package:qless/core/feature_flags.dart';
 import 'package:qless/presentation/shared/reports/report_screens.dart';
@@ -446,6 +448,7 @@ Widget _buildHeader() => Container(
   MaterialPageRoute(
     builder: (_) => PatientPrescriptionPdfScreen(
       prescription: _rx!,
+      appointmentId: _appointmentId,
     ),
   ),
 ),
@@ -595,6 +598,8 @@ Widget _buildHeader() => Container(
         if (_hasClinical(rx)) ...[_gap(10), _clinicalCard(rx)],
         _gap(10),
         _medicinesCard(rx),
+        _gap(10),
+        PaymentSummary(key: ValueKey(_appointmentId), appointmentId: _appointmentId),
         if (rx.followUpDate != null) ...[_gap(10), _followUpCard(rx.followUpDate!)],
         if (kAiReportsEnabled) ...[_gap(10), _reportsTile(rx)],
         if (rx.investigation?.isNotEmpty == true) ...[
@@ -603,6 +608,8 @@ Widget _buildHeader() => Container(
           _gap(8),
           _adviceCard(rx.investigation!),
         ],
+        _gap(10),
+        PatientPhotosGallery(key: ValueKey(_appointmentId), patientId: widget.patientId, asOf: rx.prescriptionDate),
         if (rx.advice?.isNotEmpty == true) ...[
           _gap(10),
           _sectionHeader('Advice'),
@@ -641,6 +648,8 @@ Widget _buildHeader() => Container(
                 _gap(8),
                 _adviceCard(rx.investigation!),
               ],
+              _gap(10),
+              PatientPhotosGallery(key: ValueKey(_appointmentId), patientId: widget.patientId, asOf: rx.prescriptionDate),
               if (rx.advice?.isNotEmpty == true) ...[
                 _gap(10),
                 _sectionHeader('Advice'),
@@ -657,6 +666,8 @@ Widget _buildHeader() => Container(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 30),
           children: [
             _medicinesCard(rx),
+            _gap(10),
+            PaymentSummary(key: ValueKey(_appointmentId), appointmentId: _appointmentId),
           ],
         ),
       ),

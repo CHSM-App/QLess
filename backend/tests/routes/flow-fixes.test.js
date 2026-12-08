@@ -48,7 +48,7 @@ describe('patient cancel / reschedule report the real outcome', () => {
   test('reschedule SQL takes doctor from the appointment, only booked, moves slot_id', () => {
     const text = appointmentsSql.ops.RESCHEDULE_APPOINTMENT;
     expect(text).toMatch(/@doctor_id = doctor_id/);
-    expect(text).toMatch(/ISNULL\(@old_status, ''\) <> 'booked'/);
+    expect(text).toMatch(/NOT IN \('booked', 'reschedule'\)/);
     expect(text).toMatch(/slot_id = @slot_id/);
   });
 });

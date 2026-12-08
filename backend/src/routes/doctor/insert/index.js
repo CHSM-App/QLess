@@ -13,6 +13,8 @@ router.use(require('./shared').resolveTempQueue);
 ownStaff(router); // staff: only their own doctor's records
 router.use(require('./notifications'));
 router.use(require('./prescriptions'));
+router.use(require('./photos'));
+router.use(require('./payments'));
 router.use(require('./schedule'));
 router.use(require('./leave'));
 router.use(appointments);

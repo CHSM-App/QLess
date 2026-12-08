@@ -168,6 +168,18 @@ router.post('/saveDoctorSchedule', async (req, res) => {
           if (changed && (await todayCount(s.slot_id)) > 0) {
             todayBlocked.push(day.day);
           }
+          // Retimed slot: future bookings may no longer fit -> same
+          // cancel/reschedule gate as a removed slot.
+          if (changed) {
+            const r = await db.request()
+              .input('operation', 'COUNT_FUTURE_APPTS_FOR_SLOT')
+              .input('slot_id', s.slot_id)
+              .run(doctorScheduleSql);
+            const count = r.recordset?.[0]?.cnt ?? 0;
+            if (count > 0) {
+              conflicts.push({ day: day.day, slot_id: s.slot_id, future_appointments: count });
+            }
+          }
         }
       }
     }
@@ -236,7 +248,18 @@ router.post('/saveDoctorSchedule', async (req, res) => {
         ? 'RESCHEDULE_FUTURE_APPTS_FOR_SLOT'
         : 'CANCEL_FUTURE_APPTS_FOR_SLOT';
 
-      for (const slot_id of removedSlotIds) {
+      // Retimed slots keep their row but release future bookings like a
+      // removed one. shortcut: bookings that still fit the new time are
+      // released too; refine if that annoys patients.
+      const retimedIds = disablingDay ? [] : (day.slots || [])
+        .filter((s) => {
+          const prev = curTiming[s.slot_id];
+          return s.slot_id != null && prev &&
+            (norm(s.start_time) !== prev.start || norm(s.end_time) !== prev.end);
+        })
+        .map((s) => s.slot_id);
+
+      for (const slot_id of [...removedSlotIds, ...retimedIds]) {
         // Pre-fetch context before the SP changes statuses, so we can build
         // personalized "Dr. X on 15 Jun at 10:30 AM" notifications.
         const details = await db.request()
@@ -279,11 +302,13 @@ router.post('/saveDoctorSchedule', async (req, res) => {
           ));
         }
 
-        // Now safe to delete the slot row
-        await db.request()
-          .input('operation', 'DELETE_SLOT')
-          .input('slot_id', slot_id)
-          .run(doctorScheduleSql);
+        // Now safe to delete the slot row (retimed slots are kept)
+        if (removedSlotIds.includes(slot_id)) {
+          await db.request()
+            .input('operation', 'DELETE_SLOT')
+            .input('slot_id', slot_id)
+            .run(doctorScheduleSql);
+        }
       }
 
       // UPSERT each slot, only if day enabled

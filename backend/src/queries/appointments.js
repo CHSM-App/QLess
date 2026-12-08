@@ -3320,12 +3320,13 @@ BEGIN
             --------------------------------------------------
             -- BLOCK INVALID STATUS
             --------------------------------------------------
-            -- Only a still-booked visit ('CancleD' = cancelled by doctor,
-            -- in_progress / skipped / completed are all past rescheduling).
-            IF ISNULL(@old_status, '') <> 'booked'
+            -- Only a still-booked or skipped visit ('CancleD' = cancelled by
+            -- doctor, in_progress / completed are past rescheduling). A skipped
+            -- slot moved to a new time goes back to 'booked'.
+            IF LOWER(ISNULL(@old_status, '')) NOT IN ('booked', 'reschedule', 'skipped')
             BEGIN
                 SELECT 0 AS success,
-                       'Only a booked appointment can be rescheduled' AS message;
+                       'Only a booked or skipped appointment can be rescheduled' AS message;
                 RETURN;
             END
 
@@ -3397,7 +3398,7 @@ BEGIN
             --------------------------------------------------
             UPDATE appointments
             SET appointment_date = @appointment_date,
-                symptoms = @symptoms,
+                symptoms = ISNULL(@symptoms, symptoms),
                 slot_id = @slot_id,
                 start_time = @start_time,
                 end_time = DATEADD(MINUTE, @slot_duration, @start_time),

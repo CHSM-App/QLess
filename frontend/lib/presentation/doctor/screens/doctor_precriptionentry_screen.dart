@@ -19,6 +19,8 @@ import 'package:qless/presentation/doctor/screens/add_medicine_page.dart';
 import 'package:qless/presentation/shared/providers/connectivity_notifier.dart';
 import 'package:qless/presentation/patient/screens/patient_prescription_list.dart' show PatientPrescription;
 import 'package:qless/presentation/patient/screens/print_prescription_screen.dart' show PatientPrescriptionPdfScreen;
+import 'package:qless/presentation/doctor/widgets/patient_photos_section.dart';
+import 'package:qless/presentation/doctor/widgets/payment_section.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 part 'prescription_med_demos.dart';
@@ -1227,6 +1229,8 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
     if (error != null) { debugPrint('[RxDebug] _completePrescription: validation failed: $error'); _showSnack(error, isError: true); return; }
     setState(() => _isSubmitting = true);
     try {
+      final photoErr = await _uploadPhotos();
+      if (photoErr != null) _showSnack("$photoErr Prescription will still be saved.", isError: true);
       debugPrint('[RxDebug] _completePrescription: calling insertPrescription…');
       await ref.read(prescriptionViewModelProvider.notifier).insertPrescription(_buildPrescription());
       debugPrint('[RxDebug] _completePrescription: insertPrescription returned, mounted=$mounted');
@@ -1234,6 +1238,7 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
       final state = ref.read(prescriptionViewModelProvider);
       debugPrint('[RxDebug] _completePrescription: state.error=${state.error}');
       if (state.error != null) { _showSnack(state.error!, isError: true); return; }
+      await _savePayment();
       await _afterSave(finish);
       if (!mounted) return;
       await _handleNextPatient();
@@ -1251,6 +1256,8 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
     if (error != null) { debugPrint('[RxDebug] _completeAndBack: validation failed: $error'); _showSnack(error, isError: true); return; }
     setState(() => _isSubmitting = true);
     try {
+      final photoErr = await _uploadPhotos();
+      if (photoErr != null) _showSnack("$photoErr Prescription will still be saved.", isError: true);
       debugPrint('[RxDebug] _completeAndBack: calling insertPrescription…');
       await ref.read(prescriptionViewModelProvider.notifier).insertPrescription(_buildPrescription());
       debugPrint('[RxDebug] _completeAndBack: insertPrescription returned, mounted=$mounted');
@@ -1258,6 +1265,7 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
       final state = ref.read(prescriptionViewModelProvider);
       debugPrint('[RxDebug] _completeAndBack: state.error=${state.error}');
       if (state.error != null) { _showSnack(state.error!, isError: true); return; }
+      await _savePayment();
       await _afterSave(finish);
       if (!mounted) return;
       // Fire-and-forget online — don't let endSession block or unmount the
@@ -1311,7 +1319,7 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
     final rx = PatientPrescription.fromFlatList(rows,
         fallbackPatientId: widget.patientId, fallbackPatientName: widget.patientName);
     // Moves on to the next patient once the print screen is closed.
-    await navigatorKey.currentState?.push(MaterialPageRoute(builder: (_) => PatientPrescriptionPdfScreen(prescription: rx)));
+    await navigatorKey.currentState?.push(MaterialPageRoute(builder: (_) => PatientPrescriptionPdfScreen(prescription: rx, appointmentId: widget.appointmentId)));
   }
 
   Future<void> _onSkip() async {
@@ -1541,6 +1549,29 @@ Widget build(BuildContext context) {
     ),
   );
 
+  final _photosKey = GlobalKey<PatientPhotosSectionState>();
+  final _paymentKey = GlobalKey<PaymentSectionState>();
+
+  Widget _paymentSection() => PaymentSection(key: _paymentKey, appointmentId: widget.appointmentId);
+
+  // Optional: saved only when an amount was entered. A failure only warns, the
+  // prescription is still saved.
+  Future<void> _savePayment() async {
+    final err = await _paymentKey.currentState?.save();
+    if (err != null) _showSnack(err, isError: true);
+  }
+
+  Widget _photosSection() => PatientPhotosSection(
+        key: _photosKey,
+        patientId: widget.patientId,
+        userType: widget.userTypeId,
+        appointmentId: widget.appointmentId,
+      );
+
+  // Uploads picked photos before the prescription is saved, so a failed
+  // upload stops the save and the doctor can retry. Null = ok / nothing picked.
+  Future<String?> _uploadPhotos() async => _photosKey.currentState?.uploadPending();
+
   // ── Desktop — 3-column ───────────────────────────────────────────
   Widget _desktopBody(List<Medicine> medicines) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1558,7 +1589,8 @@ Widget build(BuildContext context) {
             children: [
               _symptomsSection(), _gap(10),
               _textSection('Diagnosis', _diagCtrl, 'Enter diagnosis…'), _gap(10),
-              _textSection('Investigation', _invCtrl, 'Tests advised — e.g. CBC, X-ray chest…'),
+              _textSection('Investigation', _invCtrl, 'Tests advised — e.g. CBC, X-ray chest…'), _gap(10),
+              _photosSection(),
               // _gap(10),
               // _textSection('Clinical Notes', _clinCtrl, 'Optional clinical notes…'),
             ],
@@ -1588,7 +1620,7 @@ Widget build(BuildContext context) {
           ),
           child: ListView(
             padding: EdgeInsets.fromLTRB(16, 14, 16, _listPadBottom),
-            children: [_followUpCard()],
+            children: [_followUpCard(), _gap(10), _paymentSection()],
           ),
         ),
       ),
@@ -1608,8 +1640,9 @@ Widget build(BuildContext context) {
                 _symptomsSection(), _gap(10),
                 _textSection('Diagnosis', _diagCtrl, 'Enter diagnosis…'), _gap(10),
                 _textSection('Investigation', _invCtrl, 'Tests advised — e.g. CBC, X-ray chest…'), _gap(10),
+                _photosSection(), _gap(10),
                 // _textSection('Clinical Notes', _clinCtrl, 'Optional clinical notes…'), _gap(10),
-                _followUpCard(),
+                _followUpCard(), _gap(10), _paymentSection(),
               ],
             ),
           ),
@@ -1635,11 +1668,12 @@ Widget build(BuildContext context) {
           _symptomsSection(), _gap(10),
           _textSection('Diagnosis', _diagCtrl, 'Enter diagnosis…'), _gap(12),
           _textSection('Investigation', _invCtrl, 'Tests advised — e.g. CBC, X-ray chest…'), _gap(12),
+          _photosSection(), _gap(12),
           // _textSection('Clinical Notes', _clinCtrl, 'Optional clinical notes…'), _gap(12),
           _medicinesHeader(), _gap(10),
           ..._medSection(medicines),
           _gap(12),
-          _followUpCard(),
+          _followUpCard(), _gap(12), _paymentSection(),
         ],
       ),
       _bottomBar(),

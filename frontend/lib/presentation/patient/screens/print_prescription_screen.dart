@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:qless/core/network/dio_provider.dart';
 import 'package:qless/presentation/patient/screens/patient_prescription_list.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -17,21 +19,24 @@ const kGreen = Color(0xFF34A853);
 const kRed = Color(0xFFEA4335);
 const kPageBg = Color(0xFFF8F9FB);
 
-class PatientPrescriptionPdfScreen extends StatefulWidget {
+class PatientPrescriptionPdfScreen extends ConsumerStatefulWidget {
   final PatientPrescription prescription;
+  // Doctor side only: when set, a Paid payment is printed on the PDF.
+  final int? appointmentId;
 
   const PatientPrescriptionPdfScreen({
     super.key,
     required this.prescription,
+    this.appointmentId,
   });
 
   @override
-  State<PatientPrescriptionPdfScreen> createState() =>
+  ConsumerState<PatientPrescriptionPdfScreen> createState() =>
       _PatientPrescriptionPdfScreenState();
 }
 
 class _PatientPrescriptionPdfScreenState
-    extends State<PatientPrescriptionPdfScreen> {
+    extends ConsumerState<PatientPrescriptionPdfScreen> {
   bool _generating = false;
   bool _generated = false;
   double _progress = 0;
@@ -71,7 +76,23 @@ class _PatientPrescriptionPdfScreenState
   final doc = pw.Document();
   final rx = _rx;
 
-  final ttf = await PdfGoogleFonts.robotoRegular();
+  // Payment line only when recorded as Paid; any failure just omits it.
+  String? paymentText;
+  final apptId = widget.appointmentId;
+  if (apptId != null) {
+    try {
+      final dio = ref.read(dioProvider).value;
+      final r = await dio?.get('doctor/insert/appointmentPayment/$apptId');
+      final p = r?.data['payment'] as Map<String, dynamic>?;
+      if (p != null && p['status'] == 'paid') {
+        final a = p['amount'] as num;
+        final mode = p['mode'] == 'upi' ? 'UPI' : 'Cash';
+        paymentText = 'Rs. ${a.toStringAsFixed(a % 1 == 0 ? 0 : 2)} ($mode) - Paid';
+      }
+    } catch (_) {}
+  }
+
+  final ttf =await PdfGoogleFonts.robotoRegular();
   final ttfBold = await PdfGoogleFonts.robotoBold();
   final ttfItalic = await PdfGoogleFonts.robotoItalic();
 
@@ -284,6 +305,11 @@ class _PatientPrescriptionPdfScreenState
             ].join('  |  '),
           ),
           pw.SizedBox(height: 10),
+        ],
+
+        if (paymentText != null) ...[
+          labeledRow('Payment', paymentText),
+          pw.SizedBox(height: 6),
         ],
 
         // Footer

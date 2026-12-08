@@ -7,6 +7,7 @@ import 'package:qless/domain/models/appointment_request_model.dart';
 import 'package:qless/presentation/doctor/providers/doctor_view_model_provider.dart';
 import 'package:qless/presentation/doctor/screens/doctor_precriptionentry_screen.dart';
 import 'package:qless/presentation/doctor/screens/doctor_prescription_history.dart';
+import 'package:qless/presentation/doctor/screens/edit_appointment_sheet.dart';
 import 'package:qless/presentation/doctor/view_models/appointment_list_viewmodel.dart';
 import 'package:qless/presentation/shared/providers/connectivity_notifier.dart';
 import 'package:qless/presentation/shared/widgets/app_expandable_header_search.dart';
@@ -99,6 +100,11 @@ String? _slotTimeLabel(String? startTime, String? endTime) {
 }
 
 bool _isSlotBooking(AppointmentList a) => a.bookingType == 2;
+
+/// Only a booked or skipped slot appointment can be moved; queue bookings cannot.
+bool _canEditSlot(AppointmentList a) =>
+    _isSlotBooking(a) &&
+    const {'booked', 'skipped'}.contains(a.status?.toLowerCase().trim());
 
 bool _showPatientStatusText(String? status) {
   final v = status?.toLowerCase().trim();
@@ -427,8 +433,12 @@ class _PatientListScreenState extends ConsumerState<PatientListScreen>
         .where(
           (a) =>
               // in_progress: a future slot the doctor opened early but didn't finish
-              const {'booked', 'in_progress'}.contains(a.status?.toLowerCase().trim() ?? '') &&
-              _isAfter(_pd(a.appointmentDate)) &&
+              (const {'booked', 'in_progress'}.contains(a.status?.toLowerCase().trim() ?? '') ||
+                  // skipped slot: keep it here so it can be edited / rescheduled
+                  (_isSlotBooking(a) && a.status?.toLowerCase().trim() == 'skipped')) &&
+              // today's slot bookings too, so they can be edited here
+              (_isAfter(_pd(a.appointmentDate)) ||
+                  (_isToday(_pd(a.appointmentDate)) && _isSlotBooking(a))) &&
               _match(a) &&
               _passesDateFilter(a, _upcomingFilter, _upcomingFrom, _upcomingTo),
         )
@@ -3063,6 +3073,18 @@ class _UpcomingCardState extends State<_UpcomingCard> {
                       onTap: widget.onView,
                     ),
                   ),
+                  if (_canEditSlot(p)) ...[
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: _ActionBtn(
+                        label: 'Edit',
+                        bg: kBlueLight,
+                        fg: kBlueDark,
+                        border: kBlueDark,
+                        onTap: () => showEditAppointmentSheet(context, p),
+                      ),
+                    ),
+                  ],
                   const SizedBox(width: 7),
                   Expanded(
                     child: _ActionBtn(
@@ -3517,6 +3539,17 @@ class _DetailPanel extends StatelessWidget {
                           onTap: () => onStart(p),
                         ),
                       )),
+              if (_canEditSlot(p))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: _PanelBtn(
+                    label: 'Edit',
+                    bg: kBlueLight,
+                    fg: kBlueDark,
+                    border: kBlueDark,
+                    onTap: () => showEditAppointmentSheet(context, p),
+                  ),
+                ),
               _PanelBtn(
                 label: 'Cancel',
                 bg: kRedLight,

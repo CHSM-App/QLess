@@ -103,6 +103,15 @@ class _DoctorProfileSetupScreenState
     {'value': 'dermatology',       'label': 'Dermatology'},
     {'value': 'pediatrics',        'label': 'Pediatrics'},
     {'value': 'orthopedics',       'label': 'Orthopedics'},
+    for (final s in const [
+      'Neurologist', 'Gynecologist', 'Dentist', 'Ophthalmologist',
+      'ENT Specialist', 'Psychiatrist', 'Psychologist', 'Gastroenterologist',
+      'Nephrologist', 'Urologist', 'Pulmonologist', 'Endocrinologist',
+      'Oncologist', 'Rheumatologist', 'Hematologist', 'Radiologist',
+      'Pathologist', 'Surgeon', 'Plastic Surgeon', 'Cardiothoracic Surgeon',
+      'Neurosurgeon', 'Anesthesiologist', 'Dermatopathologist', 'Dietitian',
+    ])
+      {'value': s.toLowerCase(), 'label': s},
   ];
 
   // ── Step 3: Schedule state ────────────────────────────────────────────────
