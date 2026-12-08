@@ -12,7 +12,7 @@ part of 'api_service.dart';
 
 class _ApiService implements ApiService {
   _ApiService(this._dio, {this.baseUrl, this.errorLogger}) {
-    baseUrl ??= 'http://localhost:3000/';
+    baseUrl ??= 'https://qless.vengurlatech.com/';
   }
 
   final Dio _dio;
