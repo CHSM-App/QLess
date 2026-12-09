@@ -30,7 +30,13 @@ class PatientPhotosSection extends ConsumerStatefulWidget {
       PatientPhotosSectionState();
 }
 
-class PatientPhotosSectionState extends ConsumerState<PatientPhotosSection> {
+class PatientPhotosSectionState extends ConsumerState<PatientPhotosSection>
+    with AutomaticKeepAliveClientMixin {
+  // Picked photos live in this state; without keep-alive the parent ListView drops it
+  // when scrolled off-screen and the photos silently never upload.
+  @override
+  bool get wantKeepAlive => true;
+
   final _picker = ImagePicker();
   // Each pick keeps the label that was selected when it was added.
   final List<({XFile file, String label})> _pending = [];
@@ -126,6 +132,7 @@ class PatientPhotosSectionState extends ConsumerState<PatientPhotosSection> {
   /// message, or null on success (also when nothing was picked). Photos that
   /// did upload leave the pending list, so a retry only resends the failed ones.
   Future<String?> uploadPending() async {
+    debugPrint('[RxDebug] photos: pending=${_pending.length}');
     if (_pending.isEmpty) return null;
     final dio = await _dio();
     if (dio == null) return 'Not connected. Photos were not uploaded.';
@@ -246,6 +253,7 @@ class PatientPhotosSectionState extends ConsumerState<PatientPhotosSection> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final tok = ref.watch(authImageUrlProvider);
     final canCompare =
         _saved.length >= 2 && _saved.any((p) => p['label'] == 'before');

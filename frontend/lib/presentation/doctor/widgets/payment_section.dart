@@ -17,7 +17,12 @@ class PaymentSection extends ConsumerStatefulWidget {
   ConsumerState<PaymentSection> createState() => PaymentSectionState();
 }
 
-class PaymentSectionState extends ConsumerState<PaymentSection> {
+class PaymentSectionState extends ConsumerState<PaymentSection>
+    with AutomaticKeepAliveClientMixin {
+  // Keep the entered amount when the parent ListView scrolls this off-screen.
+  @override
+  bool get wantKeepAlive => true;
+
   final _amountCtrl = TextEditingController();
   String _mode = 'cash';
   String? _status; // not pre-selected: the doctor picks Paid or Pending
@@ -97,6 +102,7 @@ class PaymentSectionState extends ConsumerState<PaymentSection> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(

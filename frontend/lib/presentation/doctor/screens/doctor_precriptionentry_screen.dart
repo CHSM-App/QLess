@@ -1628,7 +1628,11 @@ Widget build(BuildContext context) {
 
   // Uploads picked photos before the prescription is saved, so a failed
   // upload stops the save and the doctor can retry. Null = ok / nothing picked.
-  Future<String?> _uploadPhotos() async => _photosKey.currentState?.uploadPending();
+  Future<String?> _uploadPhotos() async {
+    final s = _photosKey.currentState;
+    debugPrint('[RxDebug] photos: section mounted=${s != null}');
+    return s?.uploadPending();
+  }
 
   // ── Desktop — 3-column ───────────────────────────────────────────
   Widget _desktopBody(List<Medicine> medicines) => Row(
