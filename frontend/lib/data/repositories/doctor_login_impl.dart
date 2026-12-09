@@ -106,6 +106,11 @@ class DoctorLoginImpl implements DoctorLoginRepository {
   }
 
   @override
+  Future<dynamic> updateMedicine(Medicine medicine) {
+    return apiService.updateMedicine(medicine.doctorId ?? 0, medicine.medicineId ?? 0, medicine);
+  }
+
+  @override
   Future<List<Medicine>> fetchMedicineTypes() {
     return apiService.fetchMedicineTypes();
   }

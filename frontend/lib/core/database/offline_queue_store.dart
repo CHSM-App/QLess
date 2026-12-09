@@ -27,6 +27,7 @@ enum OfflineOperation {
   endSession,
   walkInBook,
   addMedicine,
+  updateMedicine,
 }
 
 extension OfflineOperationX on OfflineOperation {
@@ -43,6 +44,7 @@ extension OfflineOperationX on OfflineOperation {
       case OfflineOperation.endSession:          return 'endSession';
       case OfflineOperation.walkInBook:          return 'walkInBook';
       case OfflineOperation.addMedicine:         return 'addMedicine';
+      case OfflineOperation.updateMedicine:      return 'updateMedicine';
     }
   }
 
@@ -59,6 +61,7 @@ extension OfflineOperationX on OfflineOperation {
       case 'endSession':          return OfflineOperation.endSession;
       case 'walkInBook':          return OfflineOperation.walkInBook;
       case 'addMedicine':         return OfflineOperation.addMedicine;
+      case 'updateMedicine':      return OfflineOperation.updateMedicine;
       default: throw ArgumentError('Unknown offline operation: $s');
     }
   }
@@ -301,6 +304,7 @@ class OfflineQueueStore {
         // No local queue mutation needed — the booking appears after sync.
         break;
       case OfflineOperation.addMedicine:
+      case OfflineOperation.updateMedicine:
         break; // the catalog cache is updated when it is queued
     }
   }
@@ -381,7 +385,8 @@ class OfflineQueueStore {
   Future<void> reapplyPendingOps(int doctorId) async {
     final rows = (await _db.getPendingOps(doctorId: doctorId)).where((r) =>
         r['operation'] != OfflineOperation.walkInBook.name &&
-        r['operation'] != OfflineOperation.addMedicine.name);
+        r['operation'] != OfflineOperation.addMedicine.name &&
+        r['operation'] != OfflineOperation.updateMedicine.name);
     for (final row in rows) {
       try {
         final op = PendingOperation.fromRow(row);
@@ -547,6 +552,72 @@ class OfflineQueueStore {
         final realId = (res['medicine_id'] as num?)?.toInt();
         if (tempId != null && realId != null) {
           await _db.remapMedicine(tempId, realId);
+        }
+      },
+      onSent: _db.deletePendingOp,
+      markFailed: _db.markOpFailed,
+      bumpRetry: _db.incrementRetry,
+    );
+  }
+
+  /// Saves a medicine edit: the catalog cache changes straight away (so the new
+  /// name shows and can be prescribed) and the edit is queued for updateMedicine.
+  /// A medicine that was itself added offline has no server row yet, so its edit
+  /// is folded into the queued add instead. A second edit of the same medicine
+  /// replaces the first queued one.
+  Future<void> enqueueUpdateMedicine(Medicine medicine) async {
+    final id = medicine.medicineId;
+    final doctorId = medicine.doctorId;
+    if (id == null) throw ArgumentError('medicineId is required');
+    await _db.insertMedicine(id, doctorId, jsonEncode(medicine.toJson()));
+
+    final pending = (await _db.getPendingOps(doctorId: doctorId)).where((r) {
+      if (r['operation'] == OfflineOperation.updateMedicine.name) {
+        return (jsonDecode(r['payload_json'] as String) as Map)['medicine_id'] == id;
+      }
+      return r['operation'] == OfflineOperation.addMedicine.name &&
+          (jsonDecode(r['payload_json'] as String) as Map)[_tempMedKey] == id;
+    }).firstOrNull;
+
+    if (pending != null) {
+      final isAdd = pending['operation'] == OfflineOperation.addMedicine.name;
+      final body = isAdd
+          ? ({...medicine.toJson(), _tempMedKey: id}..remove('medicine_id'))
+          : medicine.toJson();
+      await _db.updatePendingOpPayload(pending['id'] as int, _stamp(body));
+    } else {
+      await _db.enqueuePendingOp(
+        operation: OfflineOperation.updateMedicine.name,
+        payload:   _stamp(medicine.toJson()),
+        doctorId:  doctorId,
+      );
+    }
+    debugPrint('[OfflineQueueStore] Enqueued offline medicine edit ${medicine.medicineName}');
+    _changed();
+  }
+
+  /// Sends medicine edits made offline. The server may move the doctor to a
+  /// different medicine row; its id then replaces the old one in the catalog
+  /// cache and in queued prescriptions.
+  Future<int> flushPendingMedicineUpdates(
+    Future<dynamic> Function(Map<String, dynamic> body) executor, {
+    int? doctorId,
+  }) async {
+    final rows = (await _db.getPendingOps(doctorId: doctorId))
+        .where((r) => r['operation'] == OfflineOperation.updateMedicine.name)
+        .toList();
+    return _flush(
+      rows,
+      send: (row) async {
+        final payload = jsonDecode(row['payload_json'] as String) as Map<String, dynamic>;
+        final res = await executor(payload);
+        if (res is! Map) throw Exception('Unexpected server response');
+        final ok = res['success'];
+        _checkSuccess(ok == true || ok == 1, res['message']?.toString());
+        final oldId = (payload['medicine_id'] as num?)?.toInt();
+        final newId = (res['medicine_id'] as num?)?.toInt();
+        if (oldId != null && newId != null && newId != oldId) {
+          await _db.remapMedicine(oldId, newId);
         }
       },
       onSent: _db.deletePendingOp,
@@ -898,7 +969,8 @@ class OfflineQueueStore {
     final rows = (await _db.getPendingOps(doctorId: doctorId))
         .where((r) =>
             r['operation'] != OfflineOperation.walkInBook.name &&
-            r['operation'] != OfflineOperation.addMedicine.name)
+            r['operation'] != OfflineOperation.addMedicine.name &&
+            r['operation'] != OfflineOperation.updateMedicine.name)
         .toList();
     return _flush(
       await _withoutUnsyncedWalkIns(rows, _db.markOpFailed, doctorId: doctorId),

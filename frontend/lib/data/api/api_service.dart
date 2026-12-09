@@ -190,6 +190,13 @@ abstract class ApiService {
   @POST("doctor/insert/insertMedicine")
   Future<dynamic> addMedicine(@Body() Medicine medicine);
 
+  @PUT("doctor/index/updateMedicine/{doctor_id}/{medicine_id}")
+  Future<dynamic> updateMedicine(
+    @Path("doctor_id") int doctorId,
+    @Path("medicine_id") int medicineId,
+    @Body() Medicine medicine,
+  );
+
   @POST("doctor/insert/insertPrescription")
   Future<dynamic> insertPrescription(@Body() PrescriptionModel prescription);
 

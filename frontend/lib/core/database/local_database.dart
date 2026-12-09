@@ -412,6 +412,13 @@ class LocalDatabase {
 
   Future<void> deletePendingOp(int id) => _deleteRow(_tPendingOps, id);
 
+  /// Rewrites a still-pending op's payload (a medicine edited again before it synced).
+  Future<void> updatePendingOpPayload(int id, Map<String, dynamic> payload) async {
+    final db = await database;
+    await db.update(_tPendingOps, {'payload_json': jsonEncode(payload)},
+        where: 'id = ?', whereArgs: [id]);
+  }
+
   /// Returns the new retry count.
   Future<int> incrementRetry(int id) => _bumpRetry(_tPendingOps, id);
 

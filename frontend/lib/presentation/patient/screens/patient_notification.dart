@@ -171,12 +171,15 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         titleSpacing: 16,
         title: Row(
           children: [
-            Text(
-              'Notifications',
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 22,
-                color: isDark ? Colors.white : _textPrimary,
+            Flexible(
+              child: Text(
+                'Notifications',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 22,
+                  color: isDark ? Colors.white : _textPrimary,
+                ),
               ),
             ),
             if (unread > 0) ...[

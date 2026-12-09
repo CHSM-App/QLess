@@ -112,6 +112,8 @@ Future<void> _runSync(Ref ref, {required bool refetch, required bool prefetch}) 
     for (var pass = 0; pass < 3 && before > 0; pass++) {
       await ref.read(doctorLoginViewModelProvider.notifier)
           .syncPendingMedicines(doctorId: doctorId);
+      await ref.read(doctorLoginViewModelProvider.notifier)
+          .syncPendingMedicineUpdates(doctorId: doctorId);
       await ref.read(receptionistLoginViewModelProvider.notifier)
           .syncPendingWalkIns(doctorId: doctorId);
       await ref.read(prescriptionViewModelProvider.notifier)

@@ -85,11 +85,38 @@ const _kDesktopBreak = 1050.0;
 // ════════════════════════════════════════════════════════════════════
 //  MEDICINE TYPE
 // ════════════════════════════════════════════════════════════════════
-// typeId = index + 1 = Medicine_Type.medicine_type_id — keep the order.
-enum MedicineType { tablet, syrups, drops,injections, lotions,inhalers,sprays,powders, consumables}
+// Explicit ids = Medicine_Type.medicine_type_id (ids 10-12 are unused on purpose: do not renumber).
+// Types 13-23 reuse the tablet / lotions form + DB columns (see `base`); Orals items use tablet.
+enum MedicineType {
+  tablet(1), syrups(2), drops(3), injections(4), lotions(5), inhalers(6), sprays(7), powders(8), consumables(9),
+  serums(13), sunscreen(14), faceWash(15), shampoo(16), soaps(17), lipBalm(18), hairColour(19),
+  moisturiser(20), nightCream(21), hairCare(22), dermaRange(23);
+
+  const MedicineType(this.typeId);
+  final int typeId;
+}
 
 extension MedTypeX on MedicineType {
+  /// Form + DB columns this type reuses, so no backend/column change is needed.
+  MedicineType get base => switch (this) {
+        MedicineType.serums ||
+        MedicineType.sunscreen || MedicineType.faceWash || MedicineType.shampoo ||
+        MedicineType.soaps || MedicineType.lipBalm || MedicineType.hairColour ||
+        MedicineType.moisturiser || MedicineType.nightCream ||
+        MedicineType.hairCare || MedicineType.dermaRange =>
+          MedicineType.lotions,
+        _ => this,
+      };
+
   String get label => const {
+
+    MedicineType.serums: 'Serums',
+    MedicineType.sunscreen: 'Sunscreen', MedicineType.faceWash: 'Face Wash',
+    MedicineType.shampoo: 'Shampoo', MedicineType.soaps: 'Soaps',
+    MedicineType.lipBalm: 'Lip Balm', MedicineType.hairColour: 'Hair Colour',
+    MedicineType.moisturiser: 'Moisturiser',
+    MedicineType.nightCream: 'Night Cream', MedicineType.hairCare: 'Hair Care',
+    MedicineType.dermaRange: 'Derma Range',
     MedicineType.tablet:    'Tablet',
     MedicineType.syrups:     'Syrups',
       MedicineType.drops:     'Drops',
@@ -104,6 +131,14 @@ extension MedTypeX on MedicineType {
   }[this]!;
 
   IconData get icon => const {
+
+    MedicineType.serums: Icons.colorize_rounded,
+    MedicineType.sunscreen: Icons.wb_sunny_rounded, MedicineType.faceWash: Icons.face_rounded,
+    MedicineType.shampoo: Icons.shower_rounded, MedicineType.soaps: Icons.soap_rounded,
+    MedicineType.lipBalm: Icons.brush_rounded, MedicineType.hairColour: Icons.palette_rounded,
+    MedicineType.moisturiser: Icons.water_drop_outlined,
+    MedicineType.nightCream: Icons.bedtime_rounded, MedicineType.hairCare: Icons.content_cut_rounded,
+    MedicineType.dermaRange: Icons.healing_rounded,
     MedicineType.tablet:    Icons.medication_rounded,
     MedicineType.syrups:     Icons.local_drink_rounded,
       MedicineType.drops:     Icons.water_drop_rounded,
@@ -118,6 +153,14 @@ extension MedTypeX on MedicineType {
   }[this]!;
 
   Color get color => const {
+
+    MedicineType.serums: Color(0xFFF59E0B),
+    MedicineType.sunscreen: Color(0xFFEAB308), MedicineType.faceWash: Color(0xFF38BDF8),
+    MedicineType.shampoo: Color(0xFF6366F1), MedicineType.soaps: Color(0xFF84CC16),
+    MedicineType.lipBalm: Color(0xFFF43F5E), MedicineType.hairColour: Color(0xFF8B5CF6),
+    MedicineType.moisturiser: Color(0xFF0EA5E9),
+    MedicineType.nightCream: Color(0xFF475569), MedicineType.hairCare: Color(0xFF7C3AED),
+    MedicineType.dermaRange: Color(0xFFEF4444),
     MedicineType.tablet:    Color(0xFF26C6B0),
     MedicineType.syrups:     Color(0xFF9F7AEA),
         MedicineType.drops:     Color(0xFF3B82F6),
@@ -132,6 +175,14 @@ extension MedTypeX on MedicineType {
   }[this]!;
 
   Color get colorLight => const {
+
+    MedicineType.serums: Color(0xFFFEF3C7),
+    MedicineType.sunscreen: Color(0xFFFEF9C3), MedicineType.faceWash: Color(0xFFE0F2FE),
+    MedicineType.shampoo: Color(0xFFE0E7FF), MedicineType.soaps: Color(0xFFECFCCB),
+    MedicineType.lipBalm: Color(0xFFFFE4E6), MedicineType.hairColour: Color(0xFFEDE9FE),
+    MedicineType.moisturiser: Color(0xFFE0F2FE),
+    MedicineType.nightCream: Color(0xFFE2E8F0), MedicineType.hairCare: Color(0xFFEDE9FE),
+    MedicineType.dermaRange: Color(0xFFFEE2E2),
     MedicineType.tablet:    Color(0xFFD9F5F1),
     MedicineType.syrups:     Color(0xFFEDE9FE),
      MedicineType.drops:     Color(0xFFDBEAFE),
@@ -146,6 +197,14 @@ extension MedTypeX on MedicineType {
   }[this]!;
 
   Color get colorDark => const {
+
+    MedicineType.serums: Color(0xFFB45309),
+    MedicineType.sunscreen: Color(0xFFA16207), MedicineType.faceWash: Color(0xFF0369A1),
+    MedicineType.shampoo: Color(0xFF4338CA), MedicineType.soaps: Color(0xFF4D7C0F),
+    MedicineType.lipBalm: Color(0xFFBE123C), MedicineType.hairColour: Color(0xFF6D28D9),
+    MedicineType.moisturiser: Color(0xFF0369A1),
+    MedicineType.nightCream: Color(0xFF334155), MedicineType.hairCare: Color(0xFF5B21B6),
+    MedicineType.dermaRange: Color(0xFFB91C1C),
     MedicineType.tablet:    Color(0xFF2BB5A0),
     MedicineType.syrups:     Color(0xFF6B46C1),
         MedicineType.drops:     Color(0xFF1E40AF),
@@ -159,7 +218,6 @@ extension MedTypeX on MedicineType {
   
   }[this]!;
 
-  int get typeId => index + 1;
 }
 
 // ════════════════════════════════════════════════════════════════════
@@ -249,31 +307,31 @@ class MedicineEntry {
   PrescriptionMedicineModel toApiModel() => PrescriptionMedicineModel(
     medicineId:       medicineId,
     medicineTypeId:   type.typeId,
-    frequency:        type == MedicineType.consumables || frequency.isEmpty ? null : frequency,
+    frequency:        type.base == MedicineType.consumables || frequency.isEmpty ? null : frequency,
     duration:         duration.isEmpty  ? null : duration,
-    timing:           type == MedicineType.lotions || type == MedicineType.consumables
+    timing:           type.base == MedicineType.lotions || type.base == MedicineType.consumables
                           ? null : (timing.isEmpty ? null : timing),
     source:               source,
-    administeredAtClinic: type == MedicineType.injections && administered,
+    administeredAtClinic: type.base == MedicineType.injections && administered,
     qtyGiven:             fromClinic ? double.tryParse(qtyGiven) : null,
     unitPrice:            fromClinic ? double.tryParse(unitPrice) : null,
-    tabletDosage:     type == MedicineType.tablet    ? (dosage.isEmpty ? null : dosage) : null,
-    syrupDosageMl:    type == MedicineType.syrups     ? (dosage.isEmpty ? null : dosage) : null,
-    injDosage:        type == MedicineType.injections ? (dosage.isEmpty ? null : dosage) : null,
-    injRoute:         type == MedicineType.injections ? (injRoute.isEmpty ? null : injRoute) : null,
-    dropsCount:       type == MedicineType.drops     ? (dosage.isEmpty ? null : dosage) : null,
-    dropsApplication: type == MedicineType.drops     ? (dropsApplication.isEmpty ? null : dropsApplication) : null,
-    lotionApplyArea:  type == MedicineType.lotions    ? (lotionApplyArea.isEmpty ? null : lotionApplyArea) : null,
-    sprayPuffs:       type == MedicineType.sprays     ? (dosage.isEmpty ? null : dosage) : null,
-    sprayUsage:       type == MedicineType.sprays     ? (sprayUsage.isEmpty ? null : sprayUsage) : null,
-    lotionUsage:      type == MedicineType.lotions    ? (dosage.isEmpty ? null : dosage) : null,
+    tabletDosage:     type.base == MedicineType.tablet    ? (dosage.isEmpty ? null : dosage) : null,
+    syrupDosageMl:    type.base == MedicineType.syrups     ? (dosage.isEmpty ? null : dosage) : null,
+    injDosage:        type.base == MedicineType.injections ? (dosage.isEmpty ? null : dosage) : null,
+    injRoute:         type.base == MedicineType.injections ? (injRoute.isEmpty ? null : injRoute) : null,
+    dropsCount:       type.base == MedicineType.drops     ? (dosage.isEmpty ? null : dosage) : null,
+    dropsApplication: type.base == MedicineType.drops     ? (dropsApplication.isEmpty ? null : dropsApplication) : null,
+    lotionApplyArea:  type.base == MedicineType.lotions    ? (lotionApplyArea.isEmpty ? null : lotionApplyArea) : null,
+    sprayPuffs:       type.base == MedicineType.sprays     ? (dosage.isEmpty ? null : dosage) : null,
+    sprayUsage:       type.base == MedicineType.sprays     ? (sprayUsage.isEmpty ? null : sprayUsage) : null,
+    lotionUsage:      type.base == MedicineType.lotions    ? (dosage.isEmpty ? null : dosage) : null,
  
-   powderDosage: type == MedicineType.powders ? (dosage.isEmpty ? null : dosage) : null,
-  powderForm:   type == MedicineType.powders ? (powderForm.isEmpty ? null : powderForm) : null,
+   powderDosage: type.base == MedicineType.powders ? (dosage.isEmpty ? null : dosage) : null,
+  powderForm:   type.base == MedicineType.powders ? (powderForm.isEmpty ? null : powderForm) : null,
   // Inhalers
-  inhalerPuffs:     type == MedicineType.inhalers ? (dosage.isEmpty ? null : dosage) : null,
-  inhalerType:      type == MedicineType.inhalers ? (inhalerType.isEmpty ? null : inhalerType) : null,
-  inhalerTechnique: type == MedicineType.inhalers ? (inhalerTechnique.isEmpty ? null : inhalerTechnique) : null,
+  inhalerPuffs:     type.base == MedicineType.inhalers ? (dosage.isEmpty ? null : dosage) : null,
+  inhalerType:      type.base == MedicineType.inhalers ? (inhalerType.isEmpty ? null : inhalerType) : null,
+  inhalerTechnique: type.base == MedicineType.inhalers ? (inhalerTechnique.isEmpty ? null : inhalerTechnique) : null,
  
   );
 }
@@ -2182,7 +2240,7 @@ void _onTypeChange(MedicineType t) {
   e.medicineId = null; e.selectedName = null; e.searchText = '';
   
   // ← Type-specific default dosage
-  switch (t) {
+  switch (t.base) {
     case MedicineType.powders:
       e.dosage = '½ tsp-0-½ tsp';
       e.frequency = '1-0-1';
@@ -2272,7 +2330,7 @@ void _onTypeChange(MedicineType t) {
   );
 
   Widget _body() {
-    switch (e.type) {
+    switch (e.type.base) {
       case MedicineType.tablet:    return _commonBody();
       case MedicineType.syrups:     return _commonBody();
           case MedicineType.drops:     return _dropsBody();
@@ -2283,6 +2341,7 @@ void _onTypeChange(MedicineType t) {
       case MedicineType.sprays:     return _sprayBody();
        case MedicineType.powders:   return _powdersBody();
       case MedicineType.consumables: return _nameSearch(); // syringe, IV set: just name + qty
+      default: return _commonBody(); // unreachable: `base` never returns ids 10-19
     }
   }
 
@@ -2414,10 +2473,10 @@ Widget _inhalersBody() => Column(crossAxisAlignment: CrossAxisAlignment.start, c
 ]);
 
   Widget _dosagePicker({String? label}) => SlotPickerField(
-    key: ValueKey('dosage_${e.type.name}'),
+    key: ValueKey('dosage_${e.type.base.name}'),
     label: label ?? 'Dosage per slot',
     subLabel: 'Morning – Afternoon – Night',
-    typeKey: e.type.name,
+    typeKey: e.type.base.name,
     accentColor: e.type.color,
     initialValue: e.dosage,
     optsMap: _kDosageOpts,

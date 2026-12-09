@@ -680,8 +680,9 @@ class AppointmentListViewmodel extends StateNotifier<AppointmentListState> {
         return usecase.endSession(AppointmentRequestModel.fromJson(payload));
       case OfflineOperation.walkInBook:
       case OfflineOperation.addMedicine:
+      case OfflineOperation.updateMedicine:
         // flushPendingOps filters these out; they replay via
-        // syncPendingWalkIns / syncPendingMedicines.
+        // syncPendingWalkIns / syncPendingMedicines / syncPendingMedicineUpdates.
         throw StateError('${op.name} must not replay through flushPendingOps');
     }
   }

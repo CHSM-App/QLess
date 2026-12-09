@@ -381,6 +381,61 @@ class DoctorLoginViewmodel extends StateNotifier<DoctorLoginState> {
     }
   }
 
+  /// Edits one medicine. Offline it is saved on the phone and sent on the next sync,
+  /// like [addMedicine]. On success the list shows the new values (and the id the
+  /// server moved the doctor to, if the shared row could not be changed in place).
+  Future<Map<String, dynamic>> updateMedicine(Medicine medicine) async {
+    Future<Map<String, dynamic>> offline() async {
+      await offlineStore.enqueueUpdateMedicine(medicine);
+      _replaceMedicine(medicine.medicineId, medicine);
+      return {'success': 1, 'message': 'Saved offline — will sync'};
+    }
+
+    try {
+      state = state.copyWith(isLoading: true, error: null);
+      final response = await usecase.updateMedicine(medicine);
+      state = state.copyWith(isLoading: false);
+      if (response is Map && (response['success'] == 1 || response['success'] == true)) {
+        final newId = (response['medicine_id'] as num?)?.toInt() ?? medicine.medicineId;
+        _replaceMedicine(medicine.medicineId, newId == medicine.medicineId
+            ? medicine
+            : Medicine.fromJson({...medicine.toJson(), 'medicine_id': newId}));
+        return {...response, 'success': 1};
+      }
+      return {'success': 0, 'message': (response is Map ? response['message'] : null) ?? 'Failed to update medicine'};
+    } catch (e) {
+      if (isNetworkError(e)) {
+        try {
+          final res = await offline();
+          state = state.copyWith(isLoading: false);
+          return res;
+        } catch (_) {} // fall through to the error below
+      }
+      var message = e.toString().replaceFirst('Exception: ', '');
+      if (e is DioException && e.response?.data is Map && e.response?.data['message'] != null) {
+        message = e.response!.data['message'].toString();
+      }
+      state = state.copyWith(isLoading: false, error: message);
+      return {'success': 0, 'message': message};
+    }
+  }
+
+  void _replaceMedicine(int? oldId, Medicine updated) {
+    final list = state.medicines?.valueOrNull;
+    if (list == null) return;
+    state = state.copyWith(
+      medicines: AsyncValue.data([for (final m in list) m.medicineId == oldId ? updated : m]),
+    );
+  }
+
+  /// Sends medicine edits made offline.
+  Future<int> syncPendingMedicineUpdates({int? doctorId}) {
+    return offlineStore.flushPendingMedicineUpdates(
+      (body) => usecase.updateMedicine(Medicine.fromJson(body)),
+      doctorId: doctorId,
+    );
+  }
+
   /// Sends medicines added offline. A duplicate (409 — the first send landed
   /// before its answer was lost) still carries the server's id, so it counts.
   Future<int> syncPendingMedicines({int? doctorId}) {

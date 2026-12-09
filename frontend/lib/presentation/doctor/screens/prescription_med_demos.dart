@@ -42,7 +42,7 @@ MedicineType _typeOf(Medicine m) => MedicineType.values.firstWhere(
     (t) => t.typeId == (m.medTypeId ?? 1), orElse: () => MedicineType.tablet);
 
 /// The amount one tap on a slot puts in.
-String _onValue(MedicineType t) => switch (t) {
+String _onValue(MedicineType t) => switch (t.base) {
       MedicineType.syrups => '5ml',
       MedicineType.drops => '2',
       MedicineType.lotions => 'Apply',

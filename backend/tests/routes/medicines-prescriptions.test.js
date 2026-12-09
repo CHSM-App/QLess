@@ -45,6 +45,27 @@ describe('medicines', () => {
   });
 });
 
+describe('medicine edit', () => {
+  const put = (body, as = doctor()) => request(app).put('/doctor/index/updateMedicine/1/7').set(as).send(body);
+  const body = { medicine_name: ' Dolo ', medicine_type_id: 1, brand_name: '', strength: '650mg' };
+
+  test('doctor-only; passes both ids and trimmed fields; returns the id to use', async () => {
+    mockDb.respond = () => [{ Message: 'Medicine updated successfully.', medicine_id: 9 }];
+    expect((await put(body, authHeader({ role_id: ROLE.RECEPTIONIST }))).status).toBe(403);
+    const res = await put(body);
+    expect(res.body).toEqual({ success: 1, message: 'Medicine updated successfully.', medicine_id: 9 });
+    expect(mockDb.callsTo('sp_Medicine_Master', 'Update')[0].inputs)
+      .toMatchObject({ doctor_id: 1, medicine_id: 7, medicine_name: 'Dolo', medicine_type_id: 1, brand_name: null, strength: '650mg' });
+  });
+
+  test('not in this doctor\'s list → 404; missing name or type → 400', async () => {
+    mockDb.respond = () => [{ Message: 'No medicine found to update.' }];
+    expect((await put(body)).status).toBe(404);
+    expect((await put({ medicine_type_id: 1 })).status).toBe(400);
+    expect((await put({ medicine_name: 'x' })).status).toBe(400);
+  });
+});
+
 describe('POST /doctor/insert/insertPrescription', () => {
   const rx = { patient_id: 4, doctor_id: 1, prescription_date: '2026-11-20', symptoms: 's', diagnosis: 'd', user_type: 1, appointment_id: 50,
     clinical_notes: 'n', follow_up_date: '2026-11-27', advice: 'a', clinic_id: 'CL001' };

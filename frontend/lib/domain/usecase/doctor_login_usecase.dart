@@ -38,6 +38,10 @@ class DoctorLoginUsecase {
     return doctorLoginRepository.addMedicine(medicine);
   }
 
+  Future<dynamic> updateMedicine(Medicine medicine) {
+    return doctorLoginRepository.updateMedicine(medicine);
+  }
+
     Future<List<Medicine>> fetchMedicineTypes() {
     return doctorLoginRepository.fetchMedicineTypes();
   }

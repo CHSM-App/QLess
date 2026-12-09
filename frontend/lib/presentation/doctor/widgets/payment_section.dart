@@ -132,6 +132,7 @@ class PaymentSectionState extends ConsumerState<PaymentSection> {
             child: DropdownButtonFormField<String>(
               initialValue: _mode,
               isDense: true,
+              isExpanded: true,
               decoration: const InputDecoration(labelText: 'Mode', isDense: true, border: OutlineInputBorder()),
               items: const [
                 DropdownMenuItem(value: 'cash', child: Text('Cash')),
