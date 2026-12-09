@@ -186,6 +186,9 @@ const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 // Medical reports are served only through the ownership-checked /reports/:id/file route.
 app.use('/uploads/reports', (req, res) => res.sendStatus(404));
 app.use('/uploads', uploadAuth, express.static(UPLOADS_DIR));
+// Patient photos on a second path: production's host answers an empty 404 for /uploads/*
+// before it reaches node. The "/uploads/" inside the URL keeps the app adding ?token=.
+app.use('/pphoto/uploads', uploadAuth, express.static(path.join(UPLOADS_DIR, 'patient_photos')));
 
 // Landing page static assets (CSS, JS, images).
 app.use(express.static(PUBLIC_DIR));

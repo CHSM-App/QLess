@@ -15,6 +15,8 @@ const UPLOADS_DIR = require('../../../uploads');
 
 // Built from the request, not PUBLIC_BASE_URL: a local/dev server must serve its own files.
 const baseUrl = (req) => `${req.protocol}://${req.get('host')}`;
+// rel = patient_photos/<id>/<file>; served by the /pphoto/uploads mount in server.js.
+const photoUrl = (req, rel) => `${baseUrl(req)}/pphoto/uploads/${rel.replace(/^patient_photos\//, '')}`;
 const LABELS = ['before', 'after', 'progress'];
 const MAX_PHOTOS = 5;
 const EXT = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
@@ -68,7 +70,7 @@ router.post(
           .query(`INSERT INTO patient_photos (patient_id, user_type, doctor_id, appointment_id, label, body_area, note, file_path)
                   OUTPUT INSERTED.photo_id
                   VALUES (@patient_id, @user_type, @doctor_id, @appointment_id, @label, @body_area, @note, @file_path)`);
-        saved.push({ photo_id: r.recordset[0].photo_id, url: `${baseUrl(req)}/uploads/${rel}` });
+        saved.push({ photo_id: r.recordset[0].photo_id, url: photoUrl(req, rel) });
       }
       return res.json({ success: true, message: 'Photos saved', photos: saved });
     } catch (err) {
@@ -99,7 +101,7 @@ router.get('/patientPhotos/:patient_id', async (req, res) => {
               ORDER BY taken_at DESC, photo_id DESC`);
     return res.json({
       success: true,
-      photos: r.recordset.map(({ file_path, ...p }) => ({ ...p, url: `${baseUrl(req)}/uploads/${file_path}` })),
+      photos: r.recordset.map(({ file_path, ...p }) => ({ ...p, url: photoUrl(req, file_path) })),
     });
   } catch (err) {
     log.error('patientPhotos list failed: ' + err.message);

@@ -81,6 +81,11 @@ describe('uploads', () => {
     expect(res.status).toBe(401);
   });
 
+  test('GET /pphoto/uploads/* (patient photos) → 401 without a token', async () => {
+    const res = await request(app).get('/pphoto/uploads/3/a.jpg');
+    expect(res.status).toBe(401);
+  });
+
   test('accepts ?token= (Image.network cannot send headers)', async () => {
     const token = authHeader().Authorization.split(' ')[1];
     const res = await request(app).get(`/uploads/does-not-exist.jpg?token=${token}`);

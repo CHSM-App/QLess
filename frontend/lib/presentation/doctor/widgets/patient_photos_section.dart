@@ -189,7 +189,7 @@ class PatientPhotosSectionState extends ConsumerState<PatientPhotosSection> {
   void _view(Map<String, dynamic> p) {
     final img = ref.read(authImageUrlProvider)(p['url'] as String?);
     showPhotoFullScreen(context, 
-      Image.network(img ?? '', fit: BoxFit.contain),
+      _fullImage(img),
       '${(p['label'] as String).toUpperCase()} · ${_date(p['taken_at'])}'
       '${p['body_area'] != null ? ' · ${p['body_area']}' : ''}',
       onDelete: () => _delete(p),
@@ -517,6 +517,21 @@ class PatientPhotosSectionState extends ConsumerState<PatientPhotosSection> {
   }
 }
 
+/// Network photo for the full-screen view; shows the reason when it can't load.
+Widget _fullImage(String? url) => Image.network(
+      url ?? '',
+      fit: BoxFit.contain,
+      loadingBuilder: (_, child, p) =>
+          p == null ? child : const Center(child: CircularProgressIndicator()),
+      errorBuilder: (_, e, __) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text('Could not load photo\n$e',
+              textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+        ),
+      ),
+    );
+
 /// Full-screen, pinch-to-zoom preview. [onDelete] adds a delete button.
 void showPhotoFullScreen(BuildContext context, Widget image, String caption, {VoidCallback? onDelete}) {
   showDialog<void>(
@@ -526,7 +541,7 @@ void showPhotoFullScreen(BuildContext context, Widget image, String caption, {Vo
       child: Stack(
         children: [
           Positioned.fill(
-            child: InteractiveViewer(child: Center(child: image)),
+            child: InteractiveViewer(child: SizedBox.expand(child: image)),
           ),
           Positioned(
             top: 0,
@@ -628,7 +643,7 @@ class _PatientPhotosGalleryState extends ConsumerState<PatientPhotosGallery> {
             return GestureDetector(
               onTap: () => showPhotoFullScreen(
                 context,
-                Image.network(img, fit: BoxFit.contain),
+                _fullImage(img),
                 '${(p['label'] as String).toUpperCase()} · ${_date(p['taken_at'])}',
               ),
               child: Stack(children: [
