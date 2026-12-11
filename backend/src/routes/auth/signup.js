@@ -263,7 +263,9 @@ router.post('/patient', uploadHandler(upload.single("image")), async (req, res) 
 		request.input("Address", clean(address));
 		request.input("gender_id", gender_id);
 		request.input("DOB", DOB);
-		request.input("blood_group_id", clean(blood_group_id));
+		// The app sends 0 for "no blood group" (non-nullable multipart field); 0 is not a
+		// real blood_groups row, so it would fail the foreign key → 500.
+		request.input("blood_group_id", Number(blood_group_id) > 0 ? blood_group_id : null);
 		request.input("weight", clean(weight));
 
 		const result = await request.run(patientsSql);
@@ -315,6 +317,37 @@ router.post('/patient', uploadHandler(upload.single("image")), async (req, res) 
 			success: false,
 			error: err.message
 		});
+	}
+});
+
+// Remove the profile photo (file stays on disk; only the DB link is cleared).
+router.delete('/doctor/:id/image', async (req, res) => {
+	try {
+		if (!(await requireOwnProfile(req, res, ROLE.DOCTOR, req.params.id))) return;
+		await db.request()
+			.input("operation", "uploadDoctorImg")
+			.input("doctor_id", req.params.id)
+			.input("image", null)
+			.run(doctorsSql);
+		res.json({ success: true });
+	} catch (err) {
+		log.error('remove doctor image error: ' + err.message);
+		res.status(500).json({ success: false, error: err.message });
+	}
+});
+
+router.delete('/patient/:id/image', async (req, res) => {
+	try {
+		if (!(await requireOwnProfile(req, res, ROLE.PATIENT, req.params.id))) return;
+		await db.request()
+			.input("operation", "uploadPatientImg")
+			.input("patient_id", req.params.id)
+			.input("img_url", null)
+			.run(patientsSql);
+		res.json({ success: true });
+	} catch (err) {
+		log.error('remove patient image error: ' + err.message);
+		res.status(500).json({ success: false, error: err.message });
 	}
 });
 

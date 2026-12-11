@@ -4,6 +4,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:qless/core/network/auth_image_url.dart';
+import 'package:qless/core/network/dio_provider.dart';
 import 'package:qless/domain/models/doctor_details.dart';
 import 'package:qless/domain/models/otp_response.dart';
 import 'package:qless/presentation/doctor/providers/doctor_view_model_provider.dart';
@@ -459,7 +462,7 @@ class _DoctorEditProfilePageState extends ConsumerState<DoctorEditProfilePage> {
   Widget _personalTab() => SingleChildScrollView(
     padding: EdgeInsets.fromLTRB(_isTablet ? 20 : 14, 14, _isTablet ? 20 : 14, 24),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    //  _doctorAvatarCard(),
+      _doctorAvatarCard(),
       _gap(12),
       _sectionLabel('Personal Details'),
       _gap(6),
@@ -485,6 +488,168 @@ class _DoctorEditProfilePageState extends ConsumerState<DoctorEditProfilePage> {
       _saveBtn(),
     ]),
   );
+
+  bool get _hasPhoto {
+    final d = ref.read(doctorLoginViewModelProvider).phoneCheckResult
+        .maybeWhen(data: (l) => l.isNotEmpty ? l.first : null, orElse: () => null);
+    return _doctorImage != null || (d?.image ?? '').isNotEmpty;
+  }
+
+  Future<void> _removeDoctorImage() async {
+    final st = ref.read(doctorLoginViewModelProvider);
+    final id = st.doctorId;
+    final hadServerPhoto = st.phoneCheckResult.maybeWhen(
+        data: (l) => l.isNotEmpty && (l.first.image ?? '').isNotEmpty,
+        orElse: () => false);
+    if (hadServerPhoto && id != null) {
+      if (ref.read(connectivityNotifierProvider).isOffline) {
+        _showSnack(connectivityErrorMessage, isError: true);
+        return;
+      }
+      try {
+        await ref.read(apiServiceProvider).removeDoctorImage(id);
+        final m = st.mobile;
+        if (m != null && m.trim().isNotEmpty) {
+          await ref.read(doctorLoginViewModelProvider.notifier).checkPhoneDoctor(m);
+        }
+      } catch (_) {
+        _showSnack('Could not remove photo', isError: true);
+        return;
+      }
+    }
+    if (mounted) setState(() => _doctorImage = null);
+  }
+
+  Future<void> _pickDoctorImage() async {
+    final source = await showModalBottomSheet<Object>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36, height: 4,
+                  decoration: BoxDecoration(
+                      color: kBorder, borderRadius: BorderRadius.circular(2)),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text('Profile Photo',
+                  style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: kTextPrimary)),
+              const SizedBox(height: 4),
+              const Text('Choose how to set your profile picture',
+                  style: TextStyle(fontSize: 12, color: kTextMuted)),
+              const SizedBox(height: 16),
+              _sourceOption(Icons.camera_alt_outlined, kPrimaryLight, kPrimary,
+                  'Take a Photo', 'Use your camera',
+                  () => Navigator.pop(ctx, ImageSource.camera)),
+              const SizedBox(height: 10),
+              _sourceOption(
+                  Icons.photo_library_outlined,
+                  const Color(0xFFEDE9FE),
+                  const Color(0xFF8B5CF6),
+                  'Choose from Gallery',
+                  'Pick from your photos',
+                  () => Navigator.pop(ctx, ImageSource.gallery)),
+              if (_hasPhoto) ...[
+                const SizedBox(height: 10),
+                _sourceOption(Icons.delete_outline_rounded, kRedLight, kError,
+                    'Remove Photo', 'Reset to default avatar',
+                    () => Navigator.pop(ctx, 'remove')),
+              ],
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (source == 'remove') return _removeDoctorImage();
+    if (source is! ImageSource) return;
+    final x = await ImagePicker().pickImage(source: source, imageQuality: 85);
+    if (x != null && mounted) setState(() => _doctorImage = File(x.path));
+  }
+
+  Widget _sourceOption(IconData icon, Color bg, Color fg, String label,
+          String subtitle, VoidCallback onTap) =>
+      GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: kBorder)),
+          child: Row(children: [
+            Container(
+              width: 38, height: 38,
+              decoration: BoxDecoration(
+                  color: bg, borderRadius: BorderRadius.circular(10)),
+              child: Icon(icon, size: 18, color: fg),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label,
+                        style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: kTextPrimary)),
+                    Text(subtitle,
+                        style: const TextStyle(fontSize: 11, color: kTextMuted)),
+                  ]),
+            ),
+            const Icon(Icons.chevron_right_rounded,
+                size: 18, color: kTextMuted),
+          ]),
+        ),
+      );
+
+  Widget _doctorAvatarCard() {
+    final details = ref.watch(doctorLoginViewModelProvider).phoneCheckResult
+        .maybeWhen(
+            data: (l) => l.isNotEmpty ? l.first : null, orElse: () => null);
+    final url = ref.watch(authImageUrlProvider)(details?.image);
+    final ImageProvider? img = _doctorImage != null
+        ? FileImage(_doctorImage!)
+        : (url != null && url.isNotEmpty ? NetworkImage(url) : null);
+    return Center(
+      child: GestureDetector(
+        onTap: _pickDoctorImage,
+        child: Stack(children: [
+          CircleAvatar(
+            radius: 48,
+            backgroundColor: kPrimaryLight,
+            backgroundImage: img,
+            child: img == null
+                ? const Icon(Icons.person_rounded, size: 48, color: kPrimary)
+                : null,
+          ),
+          Positioned(
+            right: 0, bottom: 0,
+            child: Container(
+              padding: const EdgeInsets.all(6),
+              decoration: const BoxDecoration(
+                  color: kPrimary, shape: BoxShape.circle),
+              child: const Icon(Icons.camera_alt_rounded,
+                  size: 16, color: Colors.white),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
 
   Widget _field(
     String label,

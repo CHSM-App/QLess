@@ -652,7 +652,7 @@ BEGIN
 BEGIN
     SET @start_date = CAST(GETDATE() AS DATE);
     --SET @end_date = EOMONTH(@start_date);
-	SET @end_date = EOMONTH(DATEADD(MONTH, 1, @start_date));
+	SET @end_date = EOMONTH(DATEADD(MONTH, 11, @start_date)); -- keep in sync with the app's date picker range (12 months)
 
     ;WITH DateCTE AS (
         SELECT @start_date AS booking_date

@@ -25,6 +25,7 @@ import 'package:qless/core/feature_flags.dart';
 import 'package:qless/presentation/shared/reports/report_screens.dart';
 import 'package:qless/presentation/shared/widgets/app_expandable_header_search.dart';
 import 'package:qless/core/network/token_provider.dart';
+import 'package:qless/core/network/auth_image_url.dart';
 import 'package:qless/core/network/socket_service.dart';
 import 'package:qless/presentation/patient/providers/patient_view_model_provider.dart' hide appointmentViewModelProvider;
 import 'package:qless/presentation/patient/providers/patient_usecase_provider.dart' show appointmentUsecaseProvider;
@@ -642,6 +643,7 @@ class _DoctorSettingsPageState extends ConsumerState<DoctorSettingsPage> {
     final rs = isReceptionist ? ref.watch(receptionistLoginViewModelProvider) : null;
     final displayName = isReceptionist ? (rs?.name ?? 'Receptionist') : (d?.name ?? s.name ?? 'Doctor');
     final initials = _initials(displayName);
+    final photoUrl = ref.watch(authImageUrlProvider)(d?.image);
     final name     = displayName;
     final clinic   = d?.clinicName ?? s.clinicName ?? '';
     final spec     = isReceptionist ? 'Receptionist' : (d?.specialization ?? 'General');
@@ -673,15 +675,24 @@ class _DoctorSettingsPageState extends ConsumerState<DoctorSettingsPage> {
                     border: Border.all(color: Colors.white, width: 2.5),
                   ),
                   alignment: Alignment.center,
-                  child: Text(
-                    initials,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.4,
-                    ),
-                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: (!isReceptionist && photoUrl != null && photoUrl.isNotEmpty)
+                      ? Image.network(photoUrl,
+                          width: 52, height: 52, fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => Text(initials,
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800)))
+                      : Text(
+                          initials,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
                 ),
                 Container(
                   width: 16,

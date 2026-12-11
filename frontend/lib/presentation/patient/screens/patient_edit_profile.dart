@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:qless/core/network/auth_image_url.dart';
+import 'package:qless/core/network/dio_provider.dart';
 import 'package:qless/domain/models/patients.dart';
 import 'package:qless/presentation/patient/providers/patient_view_model_provider.dart';
 import 'package:qless/presentation/patient/view_models/patient_login_viewmodel.dart';
@@ -63,7 +64,7 @@ String? _networkImageUrl;   // ← add this
 
 
   String    _selectedGender     = 'Female';
-  String    _selectedBloodGroup = 'B+';
+  String?   _selectedBloodGroup; // none until the patient picks one
   DateTime? _selectedDob        = DateTime(1992, 3, 12);
 
   late final ProviderSubscription<PatientLoginState> _sub;
@@ -413,7 +414,8 @@ String? _networkImageUrl;   // ← add this
     return i < 0 ? null : i + 1;
   }
 
-  int? _bloodGroupIdFor(String bg) {
+  int? _bloodGroupIdFor(String? bg) {
+    if (bg == null) return null;
     final i = _bloodGroups.indexOf(bg);
     return i < 0 ? null : i + 1;
   }
@@ -936,7 +938,7 @@ Future<void> _pickImage() async {
                 }
               },
             ),
-            if (_pickedImage != null) ...[
+            if (_pickedImage != null || (_networkImageUrl ?? '').isNotEmpty) ...[
               const SizedBox(height: 10),
               _sourceOption(
                 icon: Icons.delete_outline_rounded,
@@ -944,13 +946,31 @@ Future<void> _pickImage() async {
                 iconFg: kError,
                 label: 'Remove Photo',
                 subtitle: 'Reset to initials avatar',
-              onTap: () {
-  Navigator.pop(ctx);
-  setState(() {
-    _pickedImage = null;
-    _networkImageUrl = null;   // ← add this
-  });
-},
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  // A photo already saved on the server must be cleared there too,
+                  // otherwise it comes back on the next load.
+                  final id = ref.read(patientLoginViewModelProvider).patientId ?? 0;
+                  if (id > 0 && (_networkImageUrl ?? '').isNotEmpty) {
+                    try {
+                      await ref.read(apiServiceProvider).removePatientImage(id);
+                      final m = _mobileController.text.trim();
+                      if (m.isNotEmpty) {
+                        ref.read(patientLoginViewModelProvider.notifier)
+                            .checkPhonePatient(m);
+                      }
+                    } catch (_) {
+                      _snack('Could not remove photo', success: false);
+                      return;
+                    }
+                  }
+                  if (mounted) {
+                    setState(() {
+                      _pickedImage = null;
+                      _networkImageUrl = null;
+                    });
+                  }
+                },
               ),
             ],
             const SizedBox(height: 8),
@@ -1319,7 +1339,8 @@ Widget _sourceOption({
       children: _bloodGroups.map((g) {
         final sel = _selectedBloodGroup == g;
         return GestureDetector(
-          onTap: () => setState(() => _selectedBloodGroup = g),
+          onTap: () =>
+              setState(() => _selectedBloodGroup = sel ? null : g), // tap again to clear
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 160),
             width: 52,

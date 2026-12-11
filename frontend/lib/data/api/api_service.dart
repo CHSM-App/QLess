@@ -142,6 +142,12 @@ abstract class ApiService {
     @Part(name: "clinic_images") List<MultipartFile>? clinicImages,
   );
 
+  @DELETE("login/doctor/{id}/image")
+  Future<dynamic> removeDoctorImage(@Path("id") int id);
+
+  @DELETE("login/patient/{id}/image")
+  Future<dynamic> removePatientImage(@Path("id") int id);
+
   @DELETE("login/deleteClinic/{clinic_id}/{doctor_id}")
   Future<dynamic> deleteClinic(
     @Path("clinic_id") String clinicId,

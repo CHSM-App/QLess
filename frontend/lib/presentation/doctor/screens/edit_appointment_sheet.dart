@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qless/core/network/dio_provider.dart';
 import 'package:qless/core/network/token_provider.dart';
+import 'package:qless/core/ui/date_picker_theme.dart';
 import 'package:qless/data/api/api_service.dart';
 import 'package:qless/domain/models/appointment_list.dart';
 import 'package:qless/domain/models/available_slots.dart';
@@ -124,36 +125,68 @@ class _EditAppointmentSheetState extends ConsumerState<_EditAppointmentSheet> {
     return [for (var m = start; m < end; m += step) if (!taken.contains(m) && m > nowMins) m];
   }
 
-  /// Today + the next 27 days, same strip as the walk-in panel.
+  /// Today + the next 27 days, then a calendar chip (last item) for any later date.
   Widget _dateStrip() {
     final today = DateUtils.dateOnly(DateTime.now());
+    final far = _date.difference(today).inDays >= 28; // picked past the strip
+    const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    Widget chip({required bool sel, required VoidCallback onTap, required List<Widget> kids}) => GestureDetector(
+          onTap: onTap,
+          child: Container(
+            width: 46,
+            decoration: BoxDecoration(
+              color: sel ? _kTeal : const Color(0xFFE6F7F3),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: sel ? _kTeal : const Color(0xFF9FE1CB)),
+            ),
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: kids),
+          ),
+        );
+    void pick(DateTime d) => setState(() { _date = d; _slotId = null; _startMins = null; _error = null; });
     return SizedBox(
       height: 54,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        itemCount: 28,
+        itemCount: 29,
         separatorBuilder: (_, __) => const SizedBox(width: 6),
         itemBuilder: (_, i) {
+          if (i == 28) {
+            return chip(
+              sel: far,
+              onTap: () async {
+                final d = await pickDate(
+                  context,
+                  primary: _kTeal,
+                  initial: _date,
+                  first: today,
+                  last: DateTime(today.year, today.month + 12, 0), // booked slots load 12 months (GET_MONTH_SLOTS)
+                );
+                if (d != null) pick(DateUtils.dateOnly(d));
+              },
+              kids: far
+                  ? [
+                      // Keep the icon so it still reads as the calendar button.
+                      const Icon(Icons.calendar_month_rounded, size: 16, color: Colors.white),
+                      const SizedBox(height: 2),
+                      Text('${mon[_date.month - 1]} ${_date.day}',
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white)),
+                    ]
+                  : const [Icon(Icons.calendar_month_rounded, color: _kTeal)],
+            );
+          }
           final d = DateTime(today.year, today.month, today.day + i);
           final sel = DateUtils.isSameDay(d, _date);
-          return GestureDetector(
-            onTap: () => setState(() { _date = d; _slotId = null; _startMins = null; _error = null; }),
-            child: Container(
-              width: 46,
-              decoration: BoxDecoration(
-                color: sel ? _kTeal : const Color(0xFFE6F7F3),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: sel ? _kTeal : const Color(0xFF9FE1CB)),
-              ),
-              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Text(i == 0 ? 'Today' : const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][d.weekday - 1],
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w500,
-                        color: sel ? Colors.white70 : Colors.black54)),
-                const SizedBox(height: 2),
-                Text('${d.day}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
-                    color: sel ? Colors.white : Colors.black87)),
-              ]),
-            ),
+          return chip(
+            sel: sel,
+            onTap: () => pick(d),
+            kids: [
+              Text(i == 0 ? 'Today' : const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][d.weekday - 1],
+                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w500,
+                      color: sel ? Colors.white70 : Colors.black54)),
+              const SizedBox(height: 2),
+              Text('${d.day}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
+                  color: sel ? Colors.white : Colors.black87)),
+            ],
           );
         },
       ),

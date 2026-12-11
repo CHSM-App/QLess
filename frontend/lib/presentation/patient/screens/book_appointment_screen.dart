@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:qless/core/ui/date_picker_theme.dart';
 import 'package:qless/core/utils/name_utils.dart';
 import 'package:qless/domain/models/appointment_request_model.dart';
 import 'package:qless/domain/models/doctor_availability_model.dart';
@@ -1618,7 +1619,26 @@ class _CalendarStripState extends State<_CalendarStrip> {
     }
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      _sectionLabel('Select Date'),
+      Row(children: [
+        Expanded(child: _sectionLabel('Select Date')),
+        // Strip shows 28 days; this reaches any later bookable date.
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.calendar_month_rounded, color: kPrimary),
+          onPressed: () async {
+            final now = DateTime.now();
+            final d = await pickDate(
+              context,
+              primary: kPrimary,
+              initial: widget.selectedDate ?? now,
+              first: DateUtils.dateOnly(now),
+              last: DateTime(now.year, now.month + 12, 0), // booked slots load 12 months (GET_MONTH_SLOTS)
+              selectable: _avail,
+            );
+            if (d != null) widget.onDateSelected(d);
+          },
+        ),
+      ]),
       const SizedBox(height: 10),
       SizedBox(
         height: 86,

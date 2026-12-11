@@ -207,6 +207,8 @@ extension _OverviewSidebarView on _QueueHomePageState {
     final allClinics = fromClinics.isNotEmpty ? fromClinics : fromCheck;
     final multiClinic = allClinics.length > 1;
     final isReceptionist = ref.read(tokenProvider).roleId == 3;
+    final photoUrl = ref.watch(authImageUrlProvider)(
+        fromCheck.isNotEmpty ? fromCheck.first.image : null);
 
     return Container(
       decoration: const BoxDecoration(
@@ -228,11 +230,19 @@ extension _OverviewSidebarView on _QueueHomePageState {
                   border: Border.all(color: const Color(0xFF9FE1CB), width: 2),
                 ),
                 alignment: Alignment.center,
-                child: Text(initials,
-                    style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w700,
-                      color: kPrimaryDark, letterSpacing: 0.4,
-                    )),
+                clipBehavior: Clip.antiAlias,
+                child: (!isReceptionist && photoUrl != null && photoUrl.isNotEmpty)
+                    ? Image.network(photoUrl,
+                        width: 42, height: 42, fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Text(initials,
+                            style: const TextStyle(
+                                fontSize: 14, fontWeight: FontWeight.w700,
+                                color: kPrimaryDark)))
+                    : Text(initials,
+                        style: const TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w700,
+                          color: kPrimaryDark, letterSpacing: 0.4,
+                        )),
               ),
               const SizedBox(width: 10),
               Expanded(
