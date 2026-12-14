@@ -3,6 +3,10 @@ part of '../home_screen.dart';
 class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
   final _nameCtr   = TextEditingController();
   final _mobileCtr = TextEditingController();
+  // New first-time patient only; all optional.
+  final _ageCtr  = TextEditingController();
+  final _addrCtr = TextEditingController();
+  int? _newPatientGender;
 
   Timer? _mobileDebounce;
 
@@ -85,6 +89,8 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
     _mobileCtr.removeListener(_onMobileChanged);
     _nameCtr.dispose();
     _mobileCtr.dispose();
+    _ageCtr.dispose();
+    _addrCtr.dispose();
     _newMemberCtr.dispose();
     _clinicIdSub?.close();
     _connectivitySub?.close();
@@ -104,6 +110,7 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
     _familyMemberId = null; _familyHeadPatientId = null; _familyGenderId = null;
     _familyMembers = []; _loadingMembers = false; _addingNewMember = false;
     _newMemberCtr.clear(); _newMemberGender = 1;
+    _ageCtr.clear(); _addrCtr.clear(); _newPatientGender = null;
   }
 
   Future<void> _loadSessions() async {
@@ -351,6 +358,20 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
     final isNewFamily      = _familyHeadPatientId != null;
     final isExistingFamily = _familyMemberId != null;
     final isFamilyBooking  = isNewFamily || isExistingFamily;
+    final isNewPatient     = !isFamilyBooking && _resolvedPatientId == null;
+
+    // Optional age → approximate DOB (same day/month, birth year = this year − age).
+    String? dob;
+    final ageText = _ageCtr.text.trim();
+    if (isNewPatient && ageText.isNotEmpty) {
+      final age = int.tryParse(ageText);
+      if (age == null || age > 120) {
+        setState(() { _booking = false; _bookError = 'Enter a valid age (0-120)'; });
+        return;
+      }
+      final n = DateTime.now();
+      dob = DateFormat('yyyy-MM-dd').format(DateTime(n.year - age, n.month, n.day));
+    }
 
     final body = <String, dynamic>{
       'name':             name,
@@ -364,6 +385,9 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
       if (isExistingFamily) 'patient_id': _familyMemberId,
       if (isNewFamily) 'family_id': _familyHeadPatientId,
       if (isNewFamily && _familyGenderId != null) 'gender_id': _familyGenderId,
+      if (isNewPatient && _newPatientGender != null) 'gender_id': _newPatientGender,
+      if (isNewPatient && dob != null) 'dob': dob,
+      if (isNewPatient && _addrCtr.text.trim().isNotEmpty) 'address': _addrCtr.text.trim(),
       if (!isFamilyBooking && _resolvedPatientId != null) 'patient_id': _resolvedPatientId,
     }..removeWhere((_, v) => v == null);
 
@@ -743,6 +767,28 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
                       _inlineField(controller: _nameCtr, label: 'Patient Name',
                           icon: Icons.person_outline_rounded,
                           type: TextInputType.name, caps: TextCapitalization.words),
+
+                      // Only for a brand-new patient: full number typed, lookup finished, nobody found.
+                      if (_mobileCtr.text.trim().length == 10 && !_checkingMobile && _foundPatient == null &&
+                          _resolvedPatientId == null && _familyHeadPatientId == null && _familyMemberId == null) ...[
+                        const SizedBox(height: 10),
+                        Row(children: [
+                          for (final g in const [(1, 'Male'), (2, 'Female'), (3, 'Other')]) ...[
+                            _GenderPill(label: g.$2, value: g.$1,
+                                selected: _newPatientGender == g.$1,
+                                onTap: () => setState(() =>
+                                    _newPatientGender = _newPatientGender == g.$1 ? null : g.$1)),
+                            const SizedBox(width: 6),
+                          ],
+                        ]),
+                        const SizedBox(height: 10),
+                        _inlineField(controller: _ageCtr, label: 'Age (optional)',
+                            icon: Icons.cake_outlined, type: TextInputType.number, maxLen: 3,
+                            formatters: [FilteringTextInputFormatter.digitsOnly]),
+                        const SizedBox(height: 10),
+                        _inlineField(controller: _addrCtr, label: 'Address (optional)',
+                            icon: Icons.location_on_outlined, caps: TextCapitalization.sentences, maxLen: 100),
+                      ],
 
                       if (_bookError != null) ...[
                         const SizedBox(height: 10),

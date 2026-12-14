@@ -885,13 +885,21 @@ router.post('/appointment/reschedule', async (req, res) => {
 // Finds or creates a patient by mobile, then books the appointment.
 // ─────────────────────────────────────────────────────────────────────────────
 router.post('/walkInBook', async (req, res) => {
-  let { name, mobile_no, doctor_id, clinic_id, appointment_date, start_time, slot_id, user_type, symptoms, gender_id, family_id, patient_id: existingPatientId } = req.body;
+  let { name, mobile_no, doctor_id, clinic_id, appointment_date, start_time, slot_id, user_type, symptoms, gender_id, family_id, patient_id: existingPatientId, dob, address } = req.body;
 
   if (!name || !mobile_no || !doctor_id || !appointment_date) {
     return res.status(400).json({ success: false, message: 'name, mobile_no, doctor_id, appointment_date required' });
   }
   if (String(name).trim().length > 100) {
     return res.status(400).json({ success: false, message: 'Name can be at most 100 characters.' });
+  }
+  // Optional, only used when a brand-new patient profile is created below.
+  address = address ? String(address).trim() : null;
+  if (address && address.length > 100) {
+    return res.status(400).json({ success: false, message: 'Address can be at most 100 characters.' });
+  }
+  if (dob && !(/^\d{4}-\d{2}-\d{2}$/.test(dob) && new Date(dob) <= new Date())) {
+    return res.status(400).json({ success: false, message: 'dob must be a past date as YYYY-MM-DD.' });
   }
 
   try {
@@ -994,9 +1002,9 @@ router.post('/walkInBook', async (req, res) => {
         .input('name', String(name).trim())
         .input('mobile_no', mobile_no)
         .input('email', null)
-        .input('Address', null)
+        .input('Address', address || null)
         .input('gender_id', gender_id ? parseInt(gender_id) : null)
-        .input('DOB', null)
+        .input('DOB', dob || null)
         .input('blood_group_id', null)
         .input('weight', null)
         .run(patientsSql);

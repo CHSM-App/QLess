@@ -72,6 +72,7 @@ Map<String, dynamic> _$PrescriptionMedicineModelToJson(
 
 PrescriptionModel _$PrescriptionModelFromJson(Map<String, dynamic> json) =>
     PrescriptionModel(
+      paidAmount: (json['paid_amount'] as num?)?.toDouble(),
       doctorName: json['name'] as String?,
       qualification: json['qualification'] as String?,
       experience: (json['experience'] as num?)?.toInt(),
@@ -176,5 +177,6 @@ Map<String, dynamic> _$PrescriptionModelToJson(PrescriptionModel instance) =>
       'user_type': instance.userType,
       'appointment_id': instance.appointmentId,
       'clinic_id': instance.clinicId,
+      'paid_amount': instance.paidAmount,
       'medicines': instance.medicines?.map((e) => e.toJson()).toList(),
     };

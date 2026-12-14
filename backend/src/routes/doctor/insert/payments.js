@@ -66,4 +66,30 @@ router.get('/appointmentPayment/:appointment_id', async (req, res) => {
   }
 });
 
+// A patient's past visits with THIS doctor (newest first), each with its payment:
+// feeds the dentist's "Visit history" table. The ownStaff param check above already
+// requires the patient to have an appointment with this doctor.
+router.get('/patientVisits/:patient_id', async (req, res) => {
+  try {
+    const doctorId = await ownStaff.staffDoctorId(req);
+    if (!doctorId) return res.status(401).json({ success: false, message: 'Session is out of date. Please sign in again.' });
+    const r = await db.request()
+      .input('patient_id', Number(req.params.patient_id))
+      .input('doctor_id', doctorId)
+      .input('user_type', Number(req.query.user_type) === 2 ? 2 : 1)
+      .query(`SELECT r.prescription_id, r.appointment_id, r.prescription_date, r.clinical_notes, r.follow_up_date,
+                     CONVERT(char(5), r.follow_up_time, 108) AS follow_up_time,
+                     p.amount, p.status AS payment_status
+              FROM dbo.patient_records r
+              LEFT JOIN dbo.appointment_payments p ON p.appointment_id = r.appointment_id
+              WHERE r.patient_id = @patient_id AND r.doctor_id = @doctor_id
+                AND ISNULL(r.user_type, 1) = @user_type
+              ORDER BY r.prescription_date DESC, r.prescription_id DESC`);
+    return res.json({ success: true, visits: r.recordset });
+  } catch (err) {
+    log.error('patientVisits load failed: ' + err.message);
+    return res.status(500).json({ success: false, message: 'Could not load visits' });
+  }
+});
+
 module.exports = router;

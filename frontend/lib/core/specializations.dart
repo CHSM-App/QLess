@@ -9,6 +9,14 @@ const kSpecializations = [
   'Anesthesiologist', 'Dermatopathologist', 'Dietitian',
 ];
 
+/// Only these doctors get the before/after patient photos section.
+const kPhotoSpecializations = {
+  'Dermatology', 'Plastic Surgeon', 'Dentist',
+  'Surgeon', 'Dietitian', 'Ophthalmologist', 'Orthopedics',
+  'ENT Specialist', 'Rheumatologist', 'Endocrinologist', 'Oncologist',
+  'Neurosurgeon', 'Cardiothoracic Surgeon',
+};
+
 /// All known specializations plus any extra ones already used by doctors.
 List<String> allSpecialties(Iterable<String> fromDoctors) {
   final seen = kSpecializations.map((s) => s.toLowerCase()).toSet();
