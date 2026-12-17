@@ -338,6 +338,7 @@ class DoctorLoginViewmodel extends StateNotifier<DoctorLoginState> {
         }
         if (d.clinicName != null) {
           await TokenStorage.saveValue('clinic_name', d.clinicName!);
+          await TokenStorage.saveValue('clinic_address', d.clinicAddress ?? '');
         }
         if (d.clinicId != null &&
             d.clinicId!.trim().isNotEmpty &&
@@ -686,6 +687,7 @@ class DoctorLoginViewmodel extends StateNotifier<DoctorLoginState> {
       if (existingClinicId == null) {
         if (d.clinicId != null) await TokenStorage.saveValue('clinic_id', d.clinicId!);
         if (d.clinicName != null) await TokenStorage.saveValue('clinic_name', d.clinicName!);
+        await TokenStorage.saveValue('clinic_address', d.clinicAddress ?? '');
       }
     } catch (e) {
       debugPrint('[RecepDebug] loadDoctorProfile ERROR: $e');
@@ -704,6 +706,7 @@ class DoctorLoginViewmodel extends StateNotifier<DoctorLoginState> {
     }
     if (clinic.clinicName != null) {
       await TokenStorage.saveValue('clinic_name', clinic.clinicName!);
+      await TokenStorage.saveValue('clinic_address', clinic.clinicAddress ?? '');
     }
 
     // Build phoneCheckResult: personal fields from existing state (set by

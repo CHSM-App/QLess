@@ -22,6 +22,7 @@ import 'package:qless/presentation/doctor/screens/receptionist_screen.dart';
 import 'package:qless/presentation/doctor/view_models/doctor_login_viewmodel.dart';
 import 'package:qless/presentation/shared/screens/continue_as.dart';
 import 'package:qless/core/feature_flags.dart';
+import 'package:qless/presentation/doctor/screens/consent_form_card.dart';
 import 'package:qless/presentation/shared/reports/report_screens.dart';
 import 'package:qless/presentation/shared/widgets/app_expandable_header_search.dart';
 import 'package:qless/core/network/token_provider.dart';
@@ -595,6 +596,9 @@ class _DoctorSettingsPageState extends ConsumerState<DoctorSettingsPage> {
           const SizedBox(height: 10),
           _sectionLabel('Availability'),
           _buildAvailabilityCard(),
+          const SizedBox(height: 10),
+          _sectionLabel('Consent form'),
+          const ConsentFormSetting(),
           const SizedBox(height: 10),
           _sectionLabel('Offline Sync'),
           _buildSyncCard(),

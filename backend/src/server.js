@@ -61,6 +61,10 @@ const app = express();
 // from 127.0.0.1 and the rate limiter buckets everyone together.
 app.set('trust proxy', 1);
 
+// gzip text responses (JS / CSS / HTML / JSON): the landing bundle drops from ~325 KB to ~100 KB.
+// Images and other already-compressed files are skipped by the middleware's own filter.
+app.use(require('compression')());
+
 // Security headers + Content-Security-Policy. No inline scripts anywhere (the
 // admin / delete-account page scripts live in src/static/*.js); styles may be
 // inline; pages embed data: images and use Google Fonts.
@@ -91,15 +95,18 @@ const allowed = (process.env.CORS_ORIGINS || '')
   .map((s) => s.trim())
   .filter(Boolean);
 
-app.use(
+app.use((req, res, next) =>
   cors({
     origin: (origin, cb) => {
       if (!origin) return cb(null, true);
       if (allowed.includes(origin)) return cb(null, true);
+      // The server's own pages (admin panel) POST with an Origin equal to
+      // their own host; that is same-origin, not a cross-site request.
+      if (origin === `${req.protocol}://${req.get('host')}`) return cb(null, true);
       return cb(new Error(`CORS: origin ${origin} not allowed`));
     },
     credentials: true,
-  }),
+  })(req, res, next),
 );
 
 // Request-ID first so it's available to the logger and every error handler.
@@ -172,6 +179,8 @@ app.use('/patient/insert', protect, authorize(ROLE.PATIENT), patientInsertRouter
 app.use('/patient/index', protect, authorize(ROLE.PATIENT), patientIndexRouter);
 // AI medical report summaries — doctor, receptionist and patient (role checks inside).
 app.use('/reports', protect, require('./routes/reports'));
+// AI-drafted consent wording — clinic staff only.
+app.use('/consent', protect, authorize(ROLE.DOCTOR, ROLE.RECEPTIONIST), require('./routes/consent'));
 
 // WhatsApp (src/wa): public prescription links from the message button, and
 // delivery stats / logs behind the admin token. The reminder cron registers on require.

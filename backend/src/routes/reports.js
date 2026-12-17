@@ -22,6 +22,7 @@ const ownStaff = require('../middleware/ownStaff');
 const ownPatient = require('../middleware/ownPatient');
 const { reportUpload, uploadHandler, verifyReportFiles, cleanupFiles } = require('../middleware/upload');
 const ai = require('../ai');
+const credits = require('../aiCredits');
 
 const router = express.Router();
 // Staff: patient_id / prescription_id in URL or JSON body must be their doctor's.
@@ -177,10 +178,14 @@ router.post('/summarize', async (req, res, next) => {
     let summary = dup.recordset[0]?.summary;
     let usage = { input_tokens: null, output_tokens: null };
     if (!summary) {
+      // 1 credit per Claude call, charged to the doctor (none for a patient's own unshared report).
+      const no = await credits.denial(doctorId);
+      if (no) return res.status(no.status).json({ success: false, code: no.code, error: no.error });
       try {
         const out = await ai.summarizeReport(files, c.patient ? 'patient' : 'doctor');
         summary = JSON.stringify(out.summary);
         usage = out.usage;
+        await credits.spend(doctorId, 'report_summary', out.usage);
       } catch (err) {
         if (err instanceof ai.AiError) return res.status(err.status).json({ success: false, error: err.message });
         throw err;

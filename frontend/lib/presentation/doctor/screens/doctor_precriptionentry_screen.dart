@@ -22,6 +22,8 @@ import 'package:qless/presentation/doctor/providers/doctor_usecase_provider.dart
 import 'package:qless/presentation/doctor/providers/doctor_view_model_provider.dart';
 import 'package:qless/presentation/doctor/screens/doctor_prescription_history.dart';
 import 'package:qless/presentation/doctor/screens/add_medicine_page.dart';
+import 'package:qless/presentation/doctor/screens/consent_form_card.dart';
+import 'package:qless/presentation/doctor/screens/consent_form_screen.dart';
 import 'package:qless/presentation/shared/providers/connectivity_notifier.dart';
 import 'package:qless/presentation/patient/screens/patient_prescription_list.dart' show PatientPrescription;
 import 'package:qless/presentation/patient/screens/print_prescription_screen.dart' show PatientPrescriptionPdfScreen;
@@ -1952,6 +1954,26 @@ Widget build(BuildContext context) {
   final _paymentKey = GlobalKey<PaymentSectionState>();
 
   // Dentist: the amount is a cell of the visit table instead.
+  // Consent sits last: diagnosis and treatment are filled by then. Print, get it signed, upload here.
+  Widget _consentCard() {
+    final specialization = _specialization;
+    return ConsentFormCard(
+      appointmentId: widget.appointmentId,
+      openForm: () => ConsentFormScreen(
+                    doctorId: widget.doctorId, specialization: specialization, patientName: widget.patientName, visitId: '${widget.patientId}_${widget.appointmentId}', appointmentId: widget.appointmentId, patientAge: widget.patientAge, patientGender: widget.patientGender, clinicId: widget.clinicId,
+                    caseInfo: {
+                      'Symptoms': _symptomsText,
+                      'Diagnosis': _diagCtrl.text.trim(),
+                      'Medical history': [..._medConditions.where(_medChecked.contains), _medHistCtrl.text.trim()].where((s) => s.isNotEmpty).join(', '),
+                      'Findings': _findingsCtrl.text.trim(),
+                      'Tests': _invCtrl.text.trim(),
+                      'Treatment': [_planCtrl.text.trim(), _workCtrl.text.trim()].where((s) => s.isNotEmpty).join(', '),
+                      'Tooth no': _toothCtrl.text.trim(),
+                      'Working length': _lengthCtrl.text.trim(),
+                    }),
+    );
+  }
+
   Widget _paymentSection() => _isDentist
       ? const SizedBox.shrink()
       : PaymentSection(key: _paymentKey, appointmentId: widget.appointmentId);
@@ -2016,8 +2038,8 @@ Widget build(BuildContext context) {
               _dentalSection(),
               if (!_isDentist) ...[
                 _textSection('Diagnosis', _diagCtrl, 'Enter diagnosis…'), _gap(10),
-                _textSection('Investigation', _invCtrl, 'Tests advised — e.g. CBC, X-ray chest…'), _gap(10),
               ],
+              _textSection('Investigation', _invCtrl, 'Tests advised — e.g. CBC, X-ray chest…'), _gap(10), // dentists order tests too (X-ray, CBC)
               _photosSection(),
               // _gap(10),
               // _textSection('Clinical Notes', _clinCtrl, 'Optional clinical notes…'),
@@ -2048,7 +2070,7 @@ Widget build(BuildContext context) {
           ),
           child: ListView(
             padding: EdgeInsets.fromLTRB(16, 14, 16, _listPadBottom),
-            children: [_followUpCard(), _gap(10), _paymentSection()],
+            children: [_followUpCard(), _gap(10), _paymentSection(), _gap(10), _consentCard()],
           ),
         ),
       ),
@@ -2069,11 +2091,11 @@ Widget build(BuildContext context) {
                 _dentalSection(),
                 if (!_isDentist) ...[
                   _textSection('Diagnosis', _diagCtrl, 'Enter diagnosis…'), _gap(10),
-                  _textSection('Investigation', _invCtrl, 'Tests advised — e.g. CBC, X-ray chest…'), _gap(10),
                 ],
+                _textSection('Investigation', _invCtrl, 'Tests advised — e.g. CBC, X-ray chest…'), _gap(10), // dentists order tests too (X-ray, CBC)
                 _photosSection(), _gap(10),
                 // _textSection('Clinical Notes', _clinCtrl, 'Optional clinical notes…'), _gap(10),
-                _followUpCard(), _gap(10), _paymentSection(),
+                _followUpCard(), _gap(10), _paymentSection(), _gap(10), _consentCard(),
               ],
             ),
           ),
@@ -2100,14 +2122,14 @@ Widget build(BuildContext context) {
           _dentalSection(),
           if (!_isDentist) ...[
             _textSection('Diagnosis', _diagCtrl, 'Enter diagnosis…'), _gap(12),
-            _textSection('Investigation', _invCtrl, 'Tests advised — e.g. CBC, X-ray chest…'), _gap(12),
           ],
+          _textSection('Investigation', _invCtrl, 'Tests advised — e.g. CBC, X-ray chest…'), _gap(12), // dentists order tests too (X-ray, CBC)
           _photosSection(), _gap(12),
           // _textSection('Clinical Notes', _clinCtrl, 'Optional clinical notes…'), _gap(12),
           _medicinesHeader(), _gap(10),
           ..._medSection(medicines),
           _gap(12),
-          _followUpCard(), _gap(12), _paymentSection(),
+          _followUpCard(), _gap(12), _paymentSection(), _gap(12), _consentCard(),
         ],
       ),
       _bottomBar(),
@@ -2257,7 +2279,7 @@ Widget build(BuildContext context) {
   }
 
   void _onSymptomChanged(String v) {
-    if (v.contains(',') || (v.trim().isNotEmpty && v.endsWith(' '))) {
+    if (v.contains(',')) { // not on space: "BP low, pulse rate 72" is typed as whole sentences
       setState(() {
         _commitSymptomText();
         _symptomsError = false;

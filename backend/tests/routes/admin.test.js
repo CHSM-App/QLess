@@ -90,3 +90,109 @@ describe('admin-only routes', () => {
     expect(res.status).toBe(500);
   });
 });
+
+describe('admin dashboard data', () => {
+  test('GET /admin/dashboard/stats returns the counters row', async () => {
+    mockDb.respond = () => [{ doctors: 3, pending: 1, rejected: 0, patients: 9, appointments: 20, appointments_today: 2 }];
+    const res = await request(app).get('/admin/dashboard/stats').set(admin());
+    expect(res.status).toBe(200);
+    expect(res.body.doctors).toBe(3);
+  });
+
+  test('GET /admin/doctors/:id/detail → doctor + clinics + staff', async () => {
+    mockDb.respond = ({ target }) => {
+      if (target.includes('FROM dbo.wa_messages')) return [{ purpose: 'otp', sent_month: 2, failed_month: 1, sent_total: 5, failed_total: 1 }];
+      if (target.includes('FROM dbo.doctor_login')) return [{ doctor_id: 5, name: 'Dr A' }];
+      if (target.includes('FROM dbo.clinics')) return [{ clinic_id: 'CL1' }];
+      return [{ name: 'Recep', device_info: 'android' }];
+    };
+    const res = await request(app).get('/admin/doctors/5/detail').set(admin());
+    expect(res.body.doctor.name).toBe('Dr A');
+    expect(res.body.clinics).toHaveLength(1);
+    expect(res.body.staff[0].device_info).toBe('android');
+    expect(res.body.whatsapp[0]).toMatchObject({ purpose: 'otp', sent_month: 2, failed_month: 1 });
+  });
+
+  test('detail for an unknown doctor → 404', async () => {
+    const res = await request(app).get('/admin/doctors/5/detail').set(admin());
+    expect(res.status).toBe(404);
+  });
+
+  test('GET /admin/doctors/:id/logins → login rows, bad id → 400', async () => {
+    mockDb.respond = () => [{ ip_address: '1.2.3.4', device_info: 'android | app 1.0+1' }];
+    const ok = await request(app).get('/admin/doctors/5/logins').set(admin());
+    expect(ok.body[0].ip_address).toBe('1.2.3.4');
+    expect((await request(app).get('/admin/doctors/abc/logins').set(admin())).status).toBe(400);
+  });
+
+  test('new routes need an admin token', async () => {
+    expect((await request(app).get('/admin/dashboard/stats')).status).toBe(401);
+    expect((await request(app).get('/admin/doctors/5/detail').set(authHeader({ role_id: ROLE.DOCTOR }))).status).toBe(403);
+  });
+});
+
+describe('CORS for the admin page', () => {
+  test('same-origin POST is allowed, a foreign origin is not', async () => {
+    const same = await request(app).post('/admin/login').set('Host', 'panel.test').set('Origin', 'http://panel.test').send({});
+    expect(same.status).toBe(401); // reached the route (bad credentials), not blocked by CORS
+    const foreign = await request(app).post('/admin/login').set('Host', 'panel.test').set('Origin', 'http://evil.test').send({});
+    expect(foreign.status).toBe(500); // CORS error
+  });
+});
+
+describe('POST /admin/doctors/:id/restore', () => {
+  test('re-activates that doctor', async () => {
+    const res = await request(app).post('/admin/doctors/5/restore').set(admin());
+    expect(res.body).toEqual({ success: true });
+    expect(mockDb.calls[0].target).toMatch(/active_status = 0/);
+    expect(mockDb.calls[0].inputs.id).toBe(5);
+  });
+  test('bad id → 400, doctor token → 403', async () => {
+    expect((await request(app).post('/admin/doctors/abc/restore').set(admin())).status).toBe(400);
+    expect((await request(app).post('/admin/doctors/5/restore').set(authHeader({ role_id: ROLE.DOCTOR }))).status).toBe(403);
+  });
+});
+
+describe('GET /admin/doctors/all', () => {
+  test('asks for per-doctor appointments today and in total', async () => {
+    mockDb.respond = () => [{ doctor_id: 5, appt_today: 2, appt_count: 9 }];
+    const res = await request(app).get('/admin/doctors/all').set(admin());
+    expect(res.body[0]).toMatchObject({ appt_today: 2, appt_count: 9 });
+    expect(mockDb.calls[0].target).toMatch(/AS appt_today/);
+    expect(mockDb.calls[0].target).toMatch(/AS wa_sent_month/);
+  });
+});
+
+describe('POST /admin/doctors/:id/ai-tokens', () => {
+  const topUp = (body, headers = admin()) => request(app).post('/admin/doctors/5/ai-tokens').set(headers).send(body);
+  test('adds tokens (or null for no limit) and returns the new total', async () => {
+    mockDb.respond = () => [{ ai_tokens: 1500000 }];
+    expect((await topUp({ add: 500000 })).body).toEqual({ success: true, tokens: 1500000 });
+    expect(mockDb.calls[0].inputs).toMatchObject({ id: 5, a: 500000 });
+    await topUp({ add: null });
+    expect(mockDb.calls[1].inputs.a).toBeNull();
+  });
+  test('unknown doctor → 404', async () => {
+    expect((await topUp({ add: 1 })).status).toBe(404);
+  });
+  test.each([[0], [1.5], ['500'], [1000000001], [undefined]])('rejects %p', async (add) => {
+    expect((await topUp({ add })).status).toBe(400);
+  });
+  test('doctor token → 403', async () => {
+    expect((await topUp({ add: 5 }, authHeader({ role_id: ROLE.DOCTOR }))).status).toBe(403);
+  });
+});
+
+describe('PUT /admin/doctors/:id/ai-enabled', () => {
+  test('turns AI off and on for that doctor', async () => {
+    const off = await request(app).put('/admin/doctors/5/ai-enabled').set(admin()).send({ enabled: false });
+    expect(off.body).toEqual({ success: true, enabled: false });
+    expect(mockDb.calls[0].inputs).toMatchObject({ id: 5, e: 0 });
+    await request(app).put('/admin/doctors/5/ai-enabled').set(admin()).send({ enabled: true });
+    expect(mockDb.calls[1].inputs.e).toBe(1);
+  });
+  test('non-boolean → 400, doctor token → 403', async () => {
+    expect((await request(app).put('/admin/doctors/5/ai-enabled').set(admin()).send({ enabled: 'no' })).status).toBe(400);
+    expect((await request(app).put('/admin/doctors/5/ai-enabled').set(authHeader({ role_id: ROLE.DOCTOR })).send({ enabled: false })).status).toBe(403);
+  });
+});

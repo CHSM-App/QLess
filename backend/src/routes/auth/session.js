@@ -82,6 +82,17 @@ router.post('/Createlogin', authLimiter, async (req, res) => {
 			uid: account.uid,
 		});
 
+		// Login history for the admin panel. Must never fail the login.
+		db.request()
+			.input('mobile', mobile)
+			.input('role_id', roleId)
+			.input('ip', String(req.ip || '').slice(0, 64))
+			.input('device', deviceDetails ? String(deviceDetails).slice(0, 500) : null)
+			.input('ua', String(req.get('user-agent') || '').slice(0, 500))
+			.query(`INSERT INTO dbo.login_logs (mobile, role_id, ip_address, device_info, user_agent)
+			        VALUES (@mobile, @role_id, @ip, @device, @ua)`)
+			.catch((e) => log.error('login_logs write failed: ' + e.message));
+
 		return res.json({
 			accessToken,
 			refreshToken,

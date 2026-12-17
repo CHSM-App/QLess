@@ -94,12 +94,20 @@ describe('uploads', () => {
 });
 
 describe('public pages', () => {
-  test.each(['/privacy', '/login/privacy', '/login/terms', '/login/delete-account', '/admin'])(
+  test.each(['/privacy', '/login/privacy', '/login/terms', '/login/delete-account'])(
     'GET %s serves HTML', async (url) => {
       const res = await request(app).get(url);
       expect(res.status).toBe(200);
       expect(res.headers['content-type']).toMatch(/html/);
     });
+
+  test('admin panel is served only at its secret slug', async () => {
+    process.env.ADMIN_URL_SLUG = 'secret-slug';
+    expect((await request(app).get('/admin/secret-slug')).status).toBe(200);
+    expect((await request(app).get('/admin/wrong')).status).toBe(404);
+    delete process.env.ADMIN_URL_SLUG;
+    expect((await request(app).get('/admin/secret-slug')).status).toBe(404);
+  });
 });
 
 // The OTP loginTicket is signed with the same key; it must never act as a

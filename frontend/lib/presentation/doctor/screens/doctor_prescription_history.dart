@@ -13,6 +13,8 @@ import 'package:qless/presentation/doctor/widgets/patient_photos_section.dart';
 import 'package:qless/presentation/doctor/widgets/payment_section.dart';
 import 'package:qless/presentation/shared/widgets/skeleton.dart';
 import 'package:qless/core/feature_flags.dart';
+import 'package:qless/presentation/doctor/screens/consent_form_card.dart';
+import 'package:qless/presentation/doctor/screens/consent_form_screen.dart';
 import 'package:qless/presentation/shared/reports/report_screens.dart';
 
 // ════════════════════════════════════════════════════════════════════
@@ -653,6 +655,8 @@ Widget _buildHeader() => Container(
         PaymentSummary(key: ValueKey(_appointmentId), appointmentId: _appointmentId),
         if (rx.followUpDate != null) ...[_gap(10), _followUpCard(rx.followUpDate!)],
         if (kAiReportsEnabled) ...[_gap(10), _reportsTile(rx)],
+        _gap(10),
+        _consentCard(rx),
         if (rx.investigation?.isNotEmpty == true) ...[
           _gap(10),
           _sectionHeader('Investigation'),
@@ -695,6 +699,8 @@ Widget _buildHeader() => Container(
               DentalVisitTable(rows: _visitsUpTo(rx), initiallyOpen: true, onOpen: _openVisit), // visit details, after the case sheet
               if (rx.followUpDate != null) ...[_gap(10), _followUpCard(rx.followUpDate!)],
               if (kAiReportsEnabled) ...[_gap(10), _reportsTile(rx)],
+        _gap(10),
+        _consentCard(rx),
               if (rx.investigation?.isNotEmpty == true) ...[
                 _gap(10),
                 _sectionHeader('Investigation'),
@@ -1090,6 +1096,39 @@ Widget _buildHeader() => Container(
   );
 
   Widget _divider() => const Divider(height: 1, color: kBorder);
+
+  // Consent for this visit: print/share the form, then upload the signed paper.
+  Widget _consentCard(PatientPrescription rx) {
+    final me = ref.watch(doctorLoginViewModelProvider);
+    final doctor = me.phoneCheckResult.valueOrNull;
+    final visit = _appointmentId;
+    // the dentist's notes are "Label: value" lines; the amount stays off the consent
+    final notes = splitClinicalNotes(rx.clinicalNotes ?? '');
+    final sheet = {for (final (l, v) in notes.caseSheet) l: v};
+    return ConsentFormCard(
+      key: ValueKey('consent$visit'),
+      appointmentId: visit,
+      openForm: () => ConsentFormScreen(
+        doctorId: me.doctorId ?? 0,
+        specialization: doctor == null || doctor.isEmpty ? null : doctor.first.specialization,
+        patientName: widget.patientName,
+        patientAge: widget.patientAge,
+        patientGender: widget.patientGender,
+        visitId: '${widget.patientId}_$visit',
+        appointmentId: visit,
+        caseInfo: {
+          'Symptoms': rx.symptoms ?? '',
+          'Diagnosis': rx.diagnosis ?? '',
+          'Medical history': sheet['Medical history'] ?? '',
+          'Findings': sheet['Findings'] ?? '',
+          'Tests': rx.investigation ?? '',
+          'Treatment': [sheet['Treatment plan'] ?? '', notes.visitValue('Work details'), notes.other].where((s) => s.isNotEmpty).join(', '),
+          'Tooth no': notes.visitValue('Tooth no'),
+          'Working length': notes.visitValue('Working length'),
+        },
+      ),
+    );
+  }
 
   // Reports attached to this prescription (AI summaries); key = prescription so
   // up/down visit navigation reloads it.
