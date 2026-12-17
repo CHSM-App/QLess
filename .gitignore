@@ -71,3 +71,8 @@ deploy/node_modules/
 # Firebase Android config — injected via CI secret GOOGLE_SERVICES_JSON.
 # (Currently tracked: run `git rm --cached frontend/android/app/google-services.json` to untrack.)
 **/google-services.json
+
+# Patient data uploads
+backend/uploads/patient_photos/
+backend/uploads/reports/
+frontend/flutter_03.png
