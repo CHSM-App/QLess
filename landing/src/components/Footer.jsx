@@ -19,11 +19,20 @@ export default function Footer() {
               Making clinic visits stress-free for patients, doctors, and receptionists across India.
             </p>
             <div className="flex gap-3">
-              {['𝕏', 'in', 'f', '▶'].map((icon, i) => (
-                <a key={i} href="#" className="w-9 h-9 bg-slate-800 hover:bg-sky-500 text-slate-400 hover:text-white rounded-lg flex items-center justify-center text-sm font-bold transition-colors">
-                  {icon}
-                </a>
-              ))}
+              <a
+                href="https://www.instagram.com/_qless_app_/"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="QLess on Instagram"
+                className="w-9 h-9 bg-slate-800 hover:bg-sky-500 text-slate-400 hover:text-white rounded-lg flex items-center justify-center transition-colors"
+              >
+                {/* lucide-react 1.x dropped brand icons, so inline SVG */}
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="2" y="2" width="20" height="20" rx="5" />
+                  <circle cx="12" cy="12" r="4" />
+                  <circle cx="17.5" cy="6.5" r="0.5" fill="currentColor" />
+                </svg>
+              </a>
             </div>
           </div>
 

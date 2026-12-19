@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -51,21 +53,37 @@ Future<void> showUpdateDialogOnStart(ProviderContainer container) async {
 }
 
 /// Shows the update dialog. Forced -> not dismissible, no "Later".
+/// Shown in the navigator's overlay, not as a route: login/logout navigation
+/// (pushReplacement / pushAndRemoveUntil) would otherwise remove it at once.
+/// shortcut: Android back isn't blocked on force update, add a route-based
+/// guard if that matters.
 Future<void> showUpdateDialog(BuildContext context, UpdateState state) {
   final force = state.forceUpdate;
-  return showDialog<void>(
-    context: context,
-    barrierDismissible: !force,
-    builder: (_) => PopScope(
-      canPop: !force,
-      child: _UpdateDialog(state: state),
-    ),
+  final overlay = navigatorKey.currentState?.overlay ??
+      Overlay.of(context, rootOverlay: true);
+  final done = Completer<void>();
+  late OverlayEntry entry;
+  void close() {
+    if (done.isCompleted) return;
+    entry.remove();
+    done.complete();
+  }
+
+  entry = OverlayEntry(
+    builder: (_) => Stack(children: [
+      ModalBarrier(
+          color: Colors.black54, dismissible: !force, onDismiss: close),
+      Center(child: _UpdateDialog(state: state, onClose: close)),
+    ]),
   );
+  overlay.insert(entry);
+  return done.future;
 }
 
 class _UpdateDialog extends StatelessWidget {
   final UpdateState state;
-  const _UpdateDialog({required this.state});
+  final VoidCallback onClose;
+  const _UpdateDialog({required this.state, required this.onClose});
 
   @override
   Widget build(BuildContext context) {
@@ -172,7 +190,7 @@ class _UpdateDialog extends StatelessWidget {
               child: FilledButton.icon(
                 onPressed: () async {
                   await _openStore();
-                  if (!force && context.mounted) Navigator.of(context).pop();
+                  if (!force) onClose();
                 },
                 icon: const Icon(Icons.download_rounded, size: 20),
                 label: const Text(UpdateStrings.updateNow,
@@ -189,7 +207,7 @@ class _UpdateDialog extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
+                  onPressed: onClose,
                   child: Text(UpdateStrings.later,
                       style: TextStyle(color: secondary)),
                 ),

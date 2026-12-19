@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qless/core/network/token_provider.dart';
 import 'package:qless/core/storage/token_storage.dart';
+import 'package:qless/core/update/update_dialog.dart';
 import 'package:qless/presentation/doctor/providers/doctor_view_model_provider.dart';
 import 'package:qless/presentation/doctor/screens/doctor_bottom_nav.dart';
 import 'package:qless/presentation/patient/providers/patient_view_model_provider.dart';
@@ -55,10 +56,7 @@ class _AuthGateState extends ConsumerState<AuthGate> {
           await ref.read(tokenProvider.notifier).clearTokens();
           target = const ContinueAsScreen();
           if (!mounted) return;
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(builder: (_) => target),
-          );
+          _go(target);
           return;
         }
       }
@@ -126,10 +124,7 @@ class _AuthGateState extends ConsumerState<AuthGate> {
         await ref.read(tokenProvider.notifier).clearTokens();
         target = const ContinueAsScreen();
         if (!mounted) return;
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => target),
-        );
+        _go(target);
         return;
       }
       patientShellKey = GlobalKey<PatientBottomNavState>();
@@ -143,10 +138,18 @@ class _AuthGateState extends ConsumerState<AuthGate> {
     }
 
     if (!mounted) return;
+    _go(target);
+  }
+
+  // Update dialog must open AFTER this route is replaced: pushReplacement
+  // replaces the top route, so a dialog already open would be removed.
+  void _go(Widget target) {
+    final container = ProviderScope.containerOf(context);
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(builder: (_) => target),
     );
+    showUpdateDialogOnStart(container);
   }
 
   @override

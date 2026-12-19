@@ -18,7 +18,6 @@ import 'package:qless/domain/models/token_response.dart';
 import 'package:qless/presentation/shared/providers/view_model_provider.dart';
 import 'package:qless/firebase_options.dart';
 import 'package:qless/core/services/remote_config_service.dart';
-import 'package:qless/core/update/update_dialog.dart';
 import 'package:qless/presentation/patient/providers/notification_provider.dart';
 import 'package:qless/presentation/patient/screens/appintment_screen.dart';
 import 'package:qless/presentation/patient/screens/patient_bottom_nav.dart';
@@ -166,8 +165,6 @@ void main() async {
   await container.read(tokenProvider.notifier).loadTokens();
   // Grab the notifier so foreground FCM messages can be appended to it
   _notificationNotifier = container.read(notificationProvider.notifier);
-  // Show force/soft update dialog once the first frame (navigator) exists.
-  WidgetsBinding.instance.addPostFrameCallback((_) => showUpdateDialogOnStart(container));
   runApp(
     UncontrolledProviderScope(
       container: container,
