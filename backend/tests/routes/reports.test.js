@@ -22,8 +22,9 @@ const PDF = Buffer.from('%PDF-1.4\n1 0 obj << /Type /Page >> endobj\n%%EOF');
 const SUMMARY = { patient_name: 'Asha', report_type: 'CBC', report_date: '', overview: 'ok', key_findings: [], notes: [] };
 
 // Answers the queries reports.js makes; `rows` holds medical_reports rows.
-function fakeDb({ count = 0, dup = null, rows = [] } = {}) {
+function fakeDb({ count = 0, dup = null, rows = [], credits = null, used = 0 } = {}) {
   mockDb.respond = ({ target, inputs }) => {
+    if (target.includes('d.ai_tokens AS granted')) return [{ granted: credits, used }];
     if (target.includes('COUNT(*) AS n FROM medical_reports')) return [{ n: count }];
     if (target.includes('SELECT TOP 1 summary')) return dup ? [{ summary: JSON.stringify(dup) }] : [];
     if (target.includes('INSERT INTO medical_reports')) {
@@ -60,6 +61,19 @@ describe('POST /reports/summarize', () => {
     const ins = mockDb.callsTo('INSERT INTO medical_reports')[0].inputs;
     expect(ins).toMatchObject({ doctor_id: 1, patient_id: null, input_tokens: 5000, output_tokens: 400 });
     expect(ai.summarizeReport).toHaveBeenCalledWith(expect.any(Array), 'doctor');
+  });
+
+  test('AI credits: finished → 402 and no Claude call; otherwise tokens are billed at 10x', async () => {
+    fakeDb({ credits: 3, used: 3 });
+    const blocked = await upload(doctor(), [[PNG, 'a.png', 'image/png']]);
+    expect(blocked.status).toBe(402);
+    expect(blocked.body.code).toBe('AI_CREDITS_FINISHED');
+    expect(ai.summarizeReport).not.toHaveBeenCalled();
+
+    fakeDb({ credits: 3, used: 2 });
+    const ok = await upload(doctor(), [[PNG, 'a.png', 'image/png']]);
+    expect(ok.status).toBe(201);
+    expect(mockDb.callsTo('INSERT INTO dbo.ai_usage')[0].inputs).toMatchObject({ d: 1, f: 'report_summary', b: 70000 });
   });
 
   test('identical upload reuses the stored summary — no Claude call', async () => {

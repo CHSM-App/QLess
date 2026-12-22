@@ -3,6 +3,11 @@ part of '../home_screen.dart';
 class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
   final _nameCtr   = TextEditingController();
   final _mobileCtr = TextEditingController();
+  final _sympCtr   = TextEditingController(); // optional
+  // New first-time patient only; all optional.
+  final _ageCtr  = TextEditingController();
+  final _addrCtr = TextEditingController();
+  int? _newPatientGender;
 
   Timer? _mobileDebounce;
 
@@ -52,6 +57,7 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
           _selected = null;
           _mobileCtr.clear();
           _nameCtr.clear();
+          _sympCtr.clear();
           _clearPatientState();
           _loadSessions();
         }
@@ -85,6 +91,9 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
     _mobileCtr.removeListener(_onMobileChanged);
     _nameCtr.dispose();
     _mobileCtr.dispose();
+    _sympCtr.dispose();
+    _ageCtr.dispose();
+    _addrCtr.dispose();
     _newMemberCtr.dispose();
     _clinicIdSub?.close();
     _connectivitySub?.close();
@@ -104,6 +113,7 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
     _familyMemberId = null; _familyHeadPatientId = null; _familyGenderId = null;
     _familyMembers = []; _loadingMembers = false; _addingNewMember = false;
     _newMemberCtr.clear(); _newMemberGender = 1;
+    _ageCtr.clear(); _addrCtr.clear(); _newPatientGender = null;
   }
 
   Future<void> _loadSessions() async {
@@ -132,7 +142,7 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
       if (mounted) setState(() { _loading = false; _error = 'Could not load sessions'; });
       return;
     }
-    // Taken slot times (today → end of next month). Offline: none known; the
+    // Taken slot times (today → 12 months ahead). Offline: none known; the
     // server still refuses a taken slot.
     var booked = <MonthSlotData>[];
     if (clinicId != null) {
@@ -351,6 +361,20 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
     final isNewFamily      = _familyHeadPatientId != null;
     final isExistingFamily = _familyMemberId != null;
     final isFamilyBooking  = isNewFamily || isExistingFamily;
+    final isNewPatient     = !isFamilyBooking && _resolvedPatientId == null;
+
+    // Optional age → approximate DOB (same day/month, birth year = this year − age).
+    String? dob;
+    final ageText = _ageCtr.text.trim();
+    if (isNewPatient && ageText.isNotEmpty) {
+      final age = int.tryParse(ageText);
+      if (age == null || age > 120) {
+        setState(() { _booking = false; _bookError = 'Enter a valid age (0-120)'; });
+        return;
+      }
+      final n = DateTime.now();
+      dob = DateFormat('yyyy-MM-dd').format(DateTime(n.year - age, n.month, n.day));
+    }
 
     final body = <String, dynamic>{
       'name':             name,
@@ -358,12 +382,16 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
       'doctor_id':        doctorId,
       'appointment_date': dateStr,
       'slot_id':          _selected!.slotId,
+      if (_sympCtr.text.trim().isNotEmpty) 'symptoms': _sympCtr.text.trim(),
       if (bookedMins != null) 'start_time': '${_hhmm(bookedMins)}:00', // slot booking
       'user_type':        isFamilyBooking ? 2 : 1,
       if (clinicId != null) 'clinic_id': clinicId,
       if (isExistingFamily) 'patient_id': _familyMemberId,
       if (isNewFamily) 'family_id': _familyHeadPatientId,
       if (isNewFamily && _familyGenderId != null) 'gender_id': _familyGenderId,
+      if (isNewPatient && _newPatientGender != null) 'gender_id': _newPatientGender,
+      if (isNewPatient && dob != null) 'dob': dob,
+      if (isNewPatient && _addrCtr.text.trim().isNotEmpty) 'address': _addrCtr.text.trim(),
       if (!isFamilyBooking && _resolvedPatientId != null) 'patient_id': _resolvedPatientId,
     }..removeWhere((_, v) => v == null);
 
@@ -406,6 +434,7 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
       ));
       _nameCtr.clear();
       _mobileCtr.clear();
+      _sympCtr.clear();
       setState(() {
         _clearPatientState();
         if (bookedMins != null) {
@@ -743,6 +772,31 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
                       _inlineField(controller: _nameCtr, label: 'Patient Name',
                           icon: Icons.person_outline_rounded,
                           type: TextInputType.name, caps: TextCapitalization.words),
+                      const SizedBox(height: 10),
+                      _inlineField(controller: _sympCtr, label: 'Symptoms / Chief complaint (optional)',
+                          icon: Icons.medical_information_outlined, caps: TextCapitalization.sentences, maxLen: 200),
+
+                      // Only for a brand-new patient: full number typed, lookup finished, nobody found.
+                      if (_mobileCtr.text.trim().length == 10 && !_checkingMobile && _foundPatient == null &&
+                          _resolvedPatientId == null && _familyHeadPatientId == null && _familyMemberId == null) ...[
+                        const SizedBox(height: 10),
+                        Row(children: [
+                          for (final g in const [(1, 'Male'), (2, 'Female'), (3, 'Other')]) ...[
+                            _GenderPill(label: g.$2, value: g.$1,
+                                selected: _newPatientGender == g.$1,
+                                onTap: () => setState(() =>
+                                    _newPatientGender = _newPatientGender == g.$1 ? null : g.$1)),
+                            const SizedBox(width: 6),
+                          ],
+                        ]),
+                        const SizedBox(height: 10),
+                        _inlineField(controller: _ageCtr, label: 'Age (optional)',
+                            icon: Icons.cake_outlined, type: TextInputType.number, maxLen: 3,
+                            formatters: [FilteringTextInputFormatter.digitsOnly]),
+                        const SizedBox(height: 10),
+                        _inlineField(controller: _addrCtr, label: 'Address (optional)',
+                            icon: Icons.location_on_outlined, caps: TextCapitalization.sentences, maxLen: 100),
+                      ],
 
                       if (_bookError != null) ...[
                         const SizedBox(height: 10),
@@ -771,36 +825,67 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
     );
   }
 
-  /// Today + the next 27 days, like the patient app's booking strip.
+  /// Today + the next 27 days, then a calendar chip (last item) for any later date.
   Widget _dateStrip() {
     final today = DateUtils.dateOnly(DateTime.now());
+    final far = _date.difference(today).inDays >= 28; // picked past the strip
+    const mon = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    Widget chip({required bool sel, required VoidCallback onTap, required List<Widget> kids}) => GestureDetector(
+          onTap: onTap,
+          child: Container(
+            width: 46,
+            decoration: BoxDecoration(
+              color: sel ? kPrimaryDark : kPrimaryLight,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: sel ? kPrimaryDark : const Color(0xFF9FE1CB)),
+            ),
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: kids),
+          ),
+        );
     return SizedBox(
       height: 54,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        itemCount: 28,
+        itemCount: 29,
         separatorBuilder: (_, __) => const SizedBox(width: 6),
         itemBuilder: (_, i) {
+          if (i == 28) {
+            return chip(
+              sel: far,
+              onTap: () async {
+                final d = await pickDate(
+                  context,
+                  primary: kPrimary,
+                  initial: _date,
+                  first: today,
+                  last: DateTime(today.year, today.month + 12, 0), // booked slots load 12 months (GET_MONTH_SLOTS)
+                );
+                if (d != null) setState(() { _date = DateUtils.dateOnly(d); _bookError = null; _applyDate(); });
+              },
+              kids: far
+                  ? [
+                      // Keep the icon so it still reads as the calendar button.
+                      const Icon(Icons.calendar_month_rounded, size: 16, color: Colors.white),
+                      const SizedBox(height: 2),
+                      Text('${mon[_date.month - 1]} ${_date.day}',
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white)),
+                    ]
+                  : const [Icon(Icons.calendar_month_rounded, color: kPrimaryDark)],
+            );
+          }
           final d = DateTime(today.year, today.month, today.day + i);
           final sel = DateUtils.isSameDay(d, _date);
-          return GestureDetector(
+          return chip(
+            sel: sel,
             onTap: () => setState(() { _date = d; _bookError = null; _applyDate(); }),
-            child: Container(
-              width: 46,
-              decoration: BoxDecoration(
-                color: sel ? kPrimaryDark : kPrimaryLight,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: sel ? kPrimaryDark : const Color(0xFF9FE1CB)),
-              ),
-              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Text(i == 0 ? 'Today' : const ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][d.weekday - 1],
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w500,
-                        color: sel ? Colors.white70 : kTextMuted)),
-                const SizedBox(height: 2),
-                Text('${d.day}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
-                    color: sel ? Colors.white : kTextPrimary)),
-              ]),
-            ),
+            kids: [
+              Text(i == 0 ? 'Today' : const ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][d.weekday - 1],
+                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w500,
+                      color: sel ? Colors.white70 : kTextMuted)),
+              const SizedBox(height: 2),
+              Text('${d.day}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
+                  color: sel ? Colors.white : kTextPrimary)),
+            ],
           );
         },
       ),

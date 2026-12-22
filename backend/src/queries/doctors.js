@@ -25,7 +25,7 @@ module.exports = {
     { name: 'image', type: 'NVARCHAR(MAX)', default: 'NULL' },
     { name: 'clinic_id', type: 'NVARCHAR(50)', default: 'NULL' },
     { name: 'clinic_name', type: 'NVARCHAR(50)', default: 'NULL' },
-    { name: 'clinic_address', type: 'NVARCHAR(100)', default: 'NULL' },
+    { name: 'clinic_address', type: 'NVARCHAR(200)', default: 'NULL' },
     { name: 'latitude', type: 'DECIMAL(10,7)', default: 'NULL' },
     { name: 'longitude', type: 'DECIMAL(10,7)', default: 'NULL' },
     { name: 'consultation_fee', type: 'DECIMAL(10,2)', default: 'NULL' },

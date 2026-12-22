@@ -48,7 +48,7 @@ describe('/doctor/insert — clinic staff only', () => {
     .flatMap((l) => Object.keys(l.route.methods).map((m) => [m, '/doctor/insert' + l.route.path.replace(/:\w+\??/g, '1')]));
 
   test('covers every /doctor/insert route', () => {
-    expect(routes).toHaveLength(21);
+    expect(routes).toHaveLength(33); // +4: clinic expenses
   });
 
   test.each(routes)('%s %s → 403 for a patient, no DB call', async (method, url) => {
@@ -81,6 +81,11 @@ describe('uploads', () => {
     expect(res.status).toBe(401);
   });
 
+  test('GET /pphoto/uploads/* (patient photos) → 401 without a token', async () => {
+    const res = await request(app).get('/pphoto/uploads/3/a.jpg');
+    expect(res.status).toBe(401);
+  });
+
   test('accepts ?token= (Image.network cannot send headers)', async () => {
     const token = authHeader().Authorization.split(' ')[1];
     const res = await request(app).get(`/uploads/does-not-exist.jpg?token=${token}`);
@@ -89,12 +94,20 @@ describe('uploads', () => {
 });
 
 describe('public pages', () => {
-  test.each(['/privacy', '/login/privacy', '/login/terms', '/login/delete-account', '/admin'])(
+  test.each(['/privacy', '/login/privacy', '/login/terms', '/login/delete-account'])(
     'GET %s serves HTML', async (url) => {
       const res = await request(app).get(url);
       expect(res.status).toBe(200);
       expect(res.headers['content-type']).toMatch(/html/);
     });
+
+  test('admin panel is served only at its secret slug', async () => {
+    process.env.ADMIN_URL_SLUG = 'secret-slug';
+    expect((await request(app).get('/admin/secret-slug')).status).toBe(200);
+    expect((await request(app).get('/admin/wrong')).status).toBe(404);
+    delete process.env.ADMIN_URL_SLUG;
+    expect((await request(app).get('/admin/secret-slug')).status).toBe(404);
+  });
 });
 
 // The OTP loginTicket is signed with the same key; it must never act as a

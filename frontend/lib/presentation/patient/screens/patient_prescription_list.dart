@@ -1,3 +1,4 @@
+import 'package:qless/core/clinical_notes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qless/core/utils/name_utils.dart';
@@ -1782,7 +1783,10 @@ class _PatientPrescriptionViewScreenState
 
   // ── Notes row ───────────────────────────────────────────────────────
   Widget _buildNotesRow() {
-    final hasClinical = _rx.clinicalNotes?.isNotEmpty == true;
+    // A dentist's case sheet (history, findings) is the doctor's copy; the patient sees this visit's details.
+    final sn = splitClinicalNotes(_rx.clinicalNotes ?? '');
+    final clinicalText = [for (final (l, v) in [...sn.caseSheet, ...sn.visit]) '$l: $v', if (sn.other.isNotEmpty) sn.other].join('\n');
+    final hasClinical = clinicalText.isNotEmpty;
     final hasAdvice   = _rx.advice?.isNotEmpty == true;
     final hasInv      = _rx.investigation?.isNotEmpty == true;
     if (!hasClinical && !hasAdvice && !hasInv) return const SizedBox.shrink();
@@ -1795,7 +1799,7 @@ class _PatientPrescriptionViewScreenState
       if (hasClinical) Expanded(child: _noteBox(
         color: kInfoLight.withValues(alpha: 0.3), borderColor: kInfoLight,
         iconColor: kInfo, icon: Icons.notes_rounded,
-        title: 'INSTRUCTIONS', text: _rx.clinicalNotes!)),
+        title: sn.isDental ? 'CASE SHEET & VISIT' : 'INSTRUCTIONS', text: clinicalText)),
       if (hasClinical && hasAdvice) const SizedBox(width: 10),
       if (hasAdvice) Expanded(child: _noteBox(
         color: kGreenLight.withValues(alpha: 0.4), borderColor: kGreenLight,

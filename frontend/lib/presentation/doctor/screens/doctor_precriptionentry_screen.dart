@@ -1,10 +1,19 @@
+import 'package:qless/core/clinical_notes.dart';
 import 'dart:async';
 
+import 'package:dio/dio.dart' show DioException;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:qless/core/feature_flags.dart';
 import 'package:qless/core/navigation/navigator_key.dart';
+import 'package:qless/core/network/dio_provider.dart' show dioProvider;
+import 'package:qless/presentation/doctor/widgets/dental_visit_table.dart';
+import 'package:qless/presentation/doctor/widgets/tooth_chart.dart';
+import 'package:qless/core/specializations.dart';
+import 'package:qless/data/api/api_service.dart';
+import 'package:qless/domain/models/available_slots.dart' show MonthSlotData;
 import 'package:qless/domain/models/appointment_list.dart';
 import 'package:qless/domain/models/appointment_request_model.dart';
 import 'package:qless/domain/models/appointment_response_model.dart';
@@ -16,9 +25,13 @@ import 'package:qless/presentation/doctor/providers/doctor_usecase_provider.dart
 import 'package:qless/presentation/doctor/providers/doctor_view_model_provider.dart';
 import 'package:qless/presentation/doctor/screens/doctor_prescription_history.dart';
 import 'package:qless/presentation/doctor/screens/add_medicine_page.dart';
+import 'package:qless/presentation/doctor/screens/consent_form_card.dart';
+import 'package:qless/presentation/doctor/screens/consent_form_screen.dart';
 import 'package:qless/presentation/shared/providers/connectivity_notifier.dart';
+import 'package:qless/presentation/shared/widgets/resize_handle.dart';
 import 'package:qless/presentation/patient/screens/patient_prescription_list.dart' show PatientPrescription;
 import 'package:qless/presentation/patient/screens/print_prescription_screen.dart' show PatientPrescriptionPdfScreen;
+import 'package:qless/presentation/doctor/widgets/patient_photos_section.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 part 'prescription_med_demos.dart';
@@ -83,11 +96,38 @@ const _kDesktopBreak = 1050.0;
 // ════════════════════════════════════════════════════════════════════
 //  MEDICINE TYPE
 // ════════════════════════════════════════════════════════════════════
-// typeId = index + 1 = Medicine_Type.medicine_type_id — keep the order.
-enum MedicineType { tablet, syrups, drops,injections, lotions,inhalers,sprays,powders, consumables}
+// Explicit ids = Medicine_Type.medicine_type_id (ids 10-12 are unused on purpose: do not renumber).
+// Types 13-23 reuse the tablet / lotions form + DB columns (see `base`); Orals items use tablet.
+enum MedicineType {
+  tablet(1), syrups(2), drops(3), injections(4), lotions(5), inhalers(6), sprays(7), powders(8), consumables(9),
+  serums(13), sunscreen(14), faceWash(15), shampoo(16), soaps(17), lipBalm(18), hairColour(19),
+  moisturiser(20), nightCream(21), hairCare(22), dermaRange(23);
+
+  const MedicineType(this.typeId);
+  final int typeId;
+}
 
 extension MedTypeX on MedicineType {
+  /// Form + DB columns this type reuses, so no backend/column change is needed.
+  MedicineType get base => switch (this) {
+        MedicineType.serums ||
+        MedicineType.sunscreen || MedicineType.faceWash || MedicineType.shampoo ||
+        MedicineType.soaps || MedicineType.lipBalm || MedicineType.hairColour ||
+        MedicineType.moisturiser || MedicineType.nightCream ||
+        MedicineType.hairCare || MedicineType.dermaRange =>
+          MedicineType.lotions,
+        _ => this,
+      };
+
   String get label => const {
+
+    MedicineType.serums: 'Serums',
+    MedicineType.sunscreen: 'Sunscreen', MedicineType.faceWash: 'Face Wash',
+    MedicineType.shampoo: 'Shampoo', MedicineType.soaps: 'Soaps',
+    MedicineType.lipBalm: 'Lip Balm', MedicineType.hairColour: 'Hair Colour',
+    MedicineType.moisturiser: 'Moisturiser',
+    MedicineType.nightCream: 'Night Cream', MedicineType.hairCare: 'Hair Care',
+    MedicineType.dermaRange: 'Derma Range',
     MedicineType.tablet:    'Tablet',
     MedicineType.syrups:     'Syrups',
       MedicineType.drops:     'Drops',
@@ -102,6 +142,14 @@ extension MedTypeX on MedicineType {
   }[this]!;
 
   IconData get icon => const {
+
+    MedicineType.serums: Icons.colorize_rounded,
+    MedicineType.sunscreen: Icons.wb_sunny_rounded, MedicineType.faceWash: Icons.face_rounded,
+    MedicineType.shampoo: Icons.shower_rounded, MedicineType.soaps: Icons.soap_rounded,
+    MedicineType.lipBalm: Icons.brush_rounded, MedicineType.hairColour: Icons.palette_rounded,
+    MedicineType.moisturiser: Icons.water_drop_outlined,
+    MedicineType.nightCream: Icons.bedtime_rounded, MedicineType.hairCare: Icons.content_cut_rounded,
+    MedicineType.dermaRange: Icons.healing_rounded,
     MedicineType.tablet:    Icons.medication_rounded,
     MedicineType.syrups:     Icons.local_drink_rounded,
       MedicineType.drops:     Icons.water_drop_rounded,
@@ -116,6 +164,14 @@ extension MedTypeX on MedicineType {
   }[this]!;
 
   Color get color => const {
+
+    MedicineType.serums: Color(0xFFF59E0B),
+    MedicineType.sunscreen: Color(0xFFEAB308), MedicineType.faceWash: Color(0xFF38BDF8),
+    MedicineType.shampoo: Color(0xFF6366F1), MedicineType.soaps: Color(0xFF84CC16),
+    MedicineType.lipBalm: Color(0xFFF43F5E), MedicineType.hairColour: Color(0xFF8B5CF6),
+    MedicineType.moisturiser: Color(0xFF0EA5E9),
+    MedicineType.nightCream: Color(0xFF475569), MedicineType.hairCare: Color(0xFF7C3AED),
+    MedicineType.dermaRange: Color(0xFFEF4444),
     MedicineType.tablet:    Color(0xFF26C6B0),
     MedicineType.syrups:     Color(0xFF9F7AEA),
         MedicineType.drops:     Color(0xFF3B82F6),
@@ -130,6 +186,14 @@ extension MedTypeX on MedicineType {
   }[this]!;
 
   Color get colorLight => const {
+
+    MedicineType.serums: Color(0xFFFEF3C7),
+    MedicineType.sunscreen: Color(0xFFFEF9C3), MedicineType.faceWash: Color(0xFFE0F2FE),
+    MedicineType.shampoo: Color(0xFFE0E7FF), MedicineType.soaps: Color(0xFFECFCCB),
+    MedicineType.lipBalm: Color(0xFFFFE4E6), MedicineType.hairColour: Color(0xFFEDE9FE),
+    MedicineType.moisturiser: Color(0xFFE0F2FE),
+    MedicineType.nightCream: Color(0xFFE2E8F0), MedicineType.hairCare: Color(0xFFEDE9FE),
+    MedicineType.dermaRange: Color(0xFFFEE2E2),
     MedicineType.tablet:    Color(0xFFD9F5F1),
     MedicineType.syrups:     Color(0xFFEDE9FE),
      MedicineType.drops:     Color(0xFFDBEAFE),
@@ -144,6 +208,14 @@ extension MedTypeX on MedicineType {
   }[this]!;
 
   Color get colorDark => const {
+
+    MedicineType.serums: Color(0xFFB45309),
+    MedicineType.sunscreen: Color(0xFFA16207), MedicineType.faceWash: Color(0xFF0369A1),
+    MedicineType.shampoo: Color(0xFF4338CA), MedicineType.soaps: Color(0xFF4D7C0F),
+    MedicineType.lipBalm: Color(0xFFBE123C), MedicineType.hairColour: Color(0xFF6D28D9),
+    MedicineType.moisturiser: Color(0xFF0369A1),
+    MedicineType.nightCream: Color(0xFF334155), MedicineType.hairCare: Color(0xFF5B21B6),
+    MedicineType.dermaRange: Color(0xFFB91C1C),
     MedicineType.tablet:    Color(0xFF2BB5A0),
     MedicineType.syrups:     Color(0xFF6B46C1),
         MedicineType.drops:     Color(0xFF1E40AF),
@@ -157,7 +229,6 @@ extension MedTypeX on MedicineType {
   
   }[this]!;
 
-  int get typeId => index + 1;
 }
 
 // ════════════════════════════════════════════════════════════════════
@@ -247,31 +318,31 @@ class MedicineEntry {
   PrescriptionMedicineModel toApiModel() => PrescriptionMedicineModel(
     medicineId:       medicineId,
     medicineTypeId:   type.typeId,
-    frequency:        type == MedicineType.consumables || frequency.isEmpty ? null : frequency,
+    frequency:        type.base == MedicineType.consumables || frequency.isEmpty ? null : frequency,
     duration:         duration.isEmpty  ? null : duration,
-    timing:           type == MedicineType.lotions || type == MedicineType.consumables
+    timing:           type.base == MedicineType.lotions || type.base == MedicineType.consumables
                           ? null : (timing.isEmpty ? null : timing),
     source:               source,
-    administeredAtClinic: type == MedicineType.injections && administered,
+    administeredAtClinic: type.base == MedicineType.injections && administered,
     qtyGiven:             fromClinic ? double.tryParse(qtyGiven) : null,
     unitPrice:            fromClinic ? double.tryParse(unitPrice) : null,
-    tabletDosage:     type == MedicineType.tablet    ? (dosage.isEmpty ? null : dosage) : null,
-    syrupDosageMl:    type == MedicineType.syrups     ? (dosage.isEmpty ? null : dosage) : null,
-    injDosage:        type == MedicineType.injections ? (dosage.isEmpty ? null : dosage) : null,
-    injRoute:         type == MedicineType.injections ? (injRoute.isEmpty ? null : injRoute) : null,
-    dropsCount:       type == MedicineType.drops     ? (dosage.isEmpty ? null : dosage) : null,
-    dropsApplication: type == MedicineType.drops     ? (dropsApplication.isEmpty ? null : dropsApplication) : null,
-    lotionApplyArea:  type == MedicineType.lotions    ? (lotionApplyArea.isEmpty ? null : lotionApplyArea) : null,
-    sprayPuffs:       type == MedicineType.sprays     ? (dosage.isEmpty ? null : dosage) : null,
-    sprayUsage:       type == MedicineType.sprays     ? (sprayUsage.isEmpty ? null : sprayUsage) : null,
-    lotionUsage:      type == MedicineType.lotions    ? (dosage.isEmpty ? null : dosage) : null,
+    tabletDosage:     type.base == MedicineType.tablet    ? (dosage.isEmpty ? null : dosage) : null,
+    syrupDosageMl:    type.base == MedicineType.syrups     ? (dosage.isEmpty ? null : dosage) : null,
+    injDosage:        type.base == MedicineType.injections ? (dosage.isEmpty ? null : dosage) : null,
+    injRoute:         type.base == MedicineType.injections ? (injRoute.isEmpty ? null : injRoute) : null,
+    dropsCount:       type.base == MedicineType.drops     ? (dosage.isEmpty ? null : dosage) : null,
+    dropsApplication: type.base == MedicineType.drops     ? (dropsApplication.isEmpty ? null : dropsApplication) : null,
+    lotionApplyArea:  type.base == MedicineType.lotions    ? (lotionApplyArea.isEmpty ? null : lotionApplyArea) : null,
+    sprayPuffs:       type.base == MedicineType.sprays     ? (dosage.isEmpty ? null : dosage) : null,
+    sprayUsage:       type.base == MedicineType.sprays     ? (sprayUsage.isEmpty ? null : sprayUsage) : null,
+    lotionUsage:      type.base == MedicineType.lotions    ? (dosage.isEmpty ? null : dosage) : null,
  
-   powderDosage: type == MedicineType.powders ? (dosage.isEmpty ? null : dosage) : null,
-  powderForm:   type == MedicineType.powders ? (powderForm.isEmpty ? null : powderForm) : null,
+   powderDosage: type.base == MedicineType.powders ? (dosage.isEmpty ? null : dosage) : null,
+  powderForm:   type.base == MedicineType.powders ? (powderForm.isEmpty ? null : powderForm) : null,
   // Inhalers
-  inhalerPuffs:     type == MedicineType.inhalers ? (dosage.isEmpty ? null : dosage) : null,
-  inhalerType:      type == MedicineType.inhalers ? (inhalerType.isEmpty ? null : inhalerType) : null,
-  inhalerTechnique: type == MedicineType.inhalers ? (inhalerTechnique.isEmpty ? null : inhalerTechnique) : null,
+  inhalerPuffs:     type.base == MedicineType.inhalers ? (dosage.isEmpty ? null : dosage) : null,
+  inhalerType:      type.base == MedicineType.inhalers ? (inhalerType.isEmpty ? null : inhalerType) : null,
+  inhalerTechnique: type.base == MedicineType.inhalers ? (inhalerTechnique.isEmpty ? null : inhalerTechnique) : null,
  
   );
 }
@@ -752,9 +823,22 @@ class PrescriptionScreen extends ConsumerStatefulWidget {
 }
 
 class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with WidgetsBindingObserver {
+  // Pane sizes, dragged by the user (desktop side columns, tablet left share).
+  double _leftW = 300, _rightW = 260, _split = 4 / 9;
   final _sympCtrl = TextEditingController();
   final _diagCtrl = TextEditingController();
   final _clinCtrl = TextEditingController();
+  // Dental case sheet (Dentist only). Saved as readable text in clinical_notes,
+  // so no backend change; shortcut: not re-editable as structured fields, upgrade to a JSON column if needed.
+  static const _medConditions = ['Hypertension', 'Diabetes', 'Asthma', 'Bleeding disorder', 'Pregnancy'];
+  final _medChecked = <String>{};
+  final _medHistCtrl = TextEditingController();
+  final _dentHistCtrl = TextEditingController();
+  final _findingsCtrl = TextEditingController();
+  final _planCtrl = TextEditingController();
+  final _toothCtrl = TextEditingController();
+  final _workCtrl = TextEditingController();
+  final _lengthCtrl = TextEditingController();
   final _advCtrl  = TextEditingController();
   final _invCtrl  = TextEditingController();
   final _sympKey  = GlobalKey();
@@ -798,6 +882,10 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
   @override
   void initState() {
     super.initState();
+    Future.wait([loadPaneSize('rx_left_width'), loadPaneSize('rx_right_width'), loadPaneSize('rx_tablet_split')])
+        .then((v) {
+      if (mounted) setState(() { _leftW = v[0] ?? _leftW; _rightW = v[1] ?? _rightW; _split = v[2] ?? _split; });
+    });
     if (widget.symptoms != null && widget.symptoms!.trim().isNotEmpty) {
       _sympCtrl.text = widget.symptoms!.trim();
       _commitSymptomText();
@@ -813,10 +901,156 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
     // Fresh balances: the Medicines tab may hold an older copy of the stock.
     Future.microtask(() => ref.invalidate(clinicStockProvider(widget.clinicId)));
     _fetchPreviousVisits();
+    _fetchPrevCaseSheet();
     FocusManager.instance.addListener(_onFocusChanged);
     loadMedLayout().then((changed) { if (changed && mounted) setState(() {}); });
     WidgetsBinding.instance.addObserver(this);
   }
+
+  // Dentist repeat visit: latest saved case sheet (first lines of clinical_notes) by this doctor.
+  // shortcut: parsed from text and read-only; offline or API failure = treated as a first visit. Move to a
+  // case_sheet column if the doctor needs to edit it.
+  String? _prevCaseSheet;
+  static const _caseLabels = ['Chief complaint:', 'Medical history:', 'Dental history:', 'Findings:'];
+
+  // This doctor's past visits of the patient (newest first, with payment) — one call
+  // feeds both the read-only case sheet and the Visit history table.
+  List<Map<String, dynamic>> _visitRows = [];
+
+  Future<void> _fetchPrevCaseSheet() async {
+    try {
+      final rows = await loadPatientVisits(ref,
+          doctorId: widget.doctorId, patientId: widget.patientId, userType: widget.userTypeId);
+      // Newest first, so the first visit that carries a case sheet is the latest one.
+      // A completed treatment starts a new case: its sheet and plan are not carried over.
+      final current = currentCase(rows);
+      String? sheet;
+      for (final v in current) {
+        final lines = ('${v['clinical_notes'] ?? ''}').split('\n').where((l) => _caseLabels.any(l.startsWith)).toList();
+        if (lines.isNotEmpty) { sheet = lines.join('\n'); break; }
+      }
+      if (mounted) {
+        setState(() {
+          _visitRows = rows;
+          _prevCaseSheet = sheet;
+          // Start from the last written plan; the doctor changes it for this visit. Never over typed text.
+          final plan = current.map((v) => noteField(v['clinical_notes'], 'Treatment plan')).firstWhere((t) => t.isNotEmpty, orElse: () => '');
+          if (_planCtrl.text.isEmpty && plan.isNotEmpty) {
+            _planCtrl.text = plan;
+            final visit = current.firstWhere((v) => noteField(v['clinical_notes'], 'Treatment plan').isNotEmpty);
+            final date = DateTime.tryParse('${visit['prescription_date'] ?? ''}');
+            _lastPlanDate = date == null ? null : DateFormat('d MMM yy').format(date.toLocal());
+          }
+          // Medical history (diabetes, BP…) stays true in a new case too.
+          if (sheet == null && _medChecked.isEmpty && _medHistCtrl.text.isEmpty) {
+            _fillMedicalHistory(rows.map((v) => noteField(v['clinical_notes'], 'Medical history')).firstWhere((t) => t.isNotEmpty, orElse: () => ''));
+          }
+        });
+      }
+    } catch (_) {}
+  }
+
+  // Today's visit has its own card (all fields optional). Paid saves as a 'paid' cash payment, the date feeds follow-up.
+  final _paidCtrl = TextEditingController();
+  final _totalCtrl = TextEditingController(); // total charge of the work; Paid is what was paid today
+
+  Future<void> _pickTeeth() => showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Select tooth no'),
+          insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
+          contentPadding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: SizedBox(width: 320, child: ToothChart(controller: _toothCtrl)),
+          ),
+          actions: [
+            TextButton(onPressed: () { _toothCtrl.clear(); }, child: const Text('Clear')),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done')),
+          ],
+        ),
+      ).then((_) { if (mounted) setState(() {}); });
+
+  Widget _todayVisitCard() {
+    Widget field(TextEditingController c, String label, String hint,
+            {TextInputType? type, int maxLines = 1, Widget? suffix, bool live = false}) =>
+        TextField(
+          controller: c, keyboardType: type, minLines: 1, maxLines: maxLines,
+          onChanged: live ? (_) => setState(() {}) : null,
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          decoration: _ideco(hint).copyWith(
+              labelText: label, floatingLabelBehavior: FloatingLabelBehavior.always, suffixIcon: suffix),
+        );
+    const money = TextInputType.numberWithOptions(decimal: true);
+    final due = dueOf(_totalCtrl.text, double.tryParse(_paidCtrl.text.trim()) ?? 0); // Amount − Paid, live
+    final next = _followDate == null
+        ? 'Select date'
+        : '${DateFormat('d MMM yyyy').format(_followDate!)}'
+          '${_followTime == null ? '' : ' · ${_followTime!.format(context)}'}';
+    return _card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _gap(4), // room for the first floating field label
+      // Line breaks would split the saved "Label: value" note line, so this stays a wrapping single value.
+      field(_workCtrl, 'Work details', 'Work done today', type: TextInputType.text, maxLines: 3),
+      _gap(12),
+      // Type the number(s), or open the tooth chart with the icon.
+      Row(children: [
+        Expanded(child: field(_toothCtrl, 'Tooth no', '36, 37', suffix: IconButton(
+          tooltip: 'Tooth chart',
+          onPressed: _pickTeeth,
+          icon: const Icon(Icons.grid_view_rounded, size: 18, color: kPrimary),
+        ))),
+        const SizedBox(width: 10),
+        Expanded(child: field(_lengthCtrl, 'Working length', '21 mm')),
+      ]),
+      _gap(12),
+      Row(children: [
+        Expanded(child: field(_totalCtrl, 'Amount', '₹', type: money, live: true)),
+        const SizedBox(width: 10),
+        Expanded(child: field(_paidCtrl, 'Paid', '₹', type: money, live: true)),
+      ]),
+      _gap(12),
+      Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Text('Due: ${due.isEmpty ? '—' : '₹$due'}',
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: kTextSecondary)),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Next appointment',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: kTextSecondary)),
+            _gap(6),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _pickDate,
+                style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10)),
+                icon: const Icon(Icons.event_rounded, size: 16, color: kPrimary),
+                label: Text(next, style: TextStyle(fontSize: 13, color: _followDate == null ? kTextMuted : kTextPrimary)),
+              ),
+            ),
+          ]),
+        ),
+      ]),
+    ]));
+  }
+
+  /// Past visits only; today's is entered in [_todayVisitCard].
+  Widget _visitHistoryTable() => DentalVisitTable(
+        rows: _visitRows,
+        allVisits: true, // a past visit with only a date still gets its row
+        general: !_isDentist,
+        onOpen: (v) => Navigator.push(context, MaterialPageRoute(builder: (_) => DoctorPrescriptionDetailScreen(
+          appointmentId: (v['appointment_id'] as num).toInt(),
+          patientId:     widget.patientId,
+          patientName:   widget.patientName,
+          patientAge:    widget.patientAge,
+          patientGender: widget.patientGender,
+        ))),
+      );
 
   // Doctor-wide, ALL-clinic history — deliberately bypasses the shared
   // appointmentViewModelProvider list, which is scoped to whichever single
@@ -836,9 +1070,15 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
         all = await ref.read(offlineQueueStoreProvider)
             .getCachedAppointments(widget.doctorId);
       }
+      for (final a in all) {
+        if (a.patientId == widget.patientId && (a.mobile ?? '').trim().length >= 10) {
+          _patientMobile = a.mobile!.trim();
+          break;
+        }
+      }
       if (!mounted) return;
       final visits = all.where((a) =>
-          a.patientId == widget.patientId &&
+          a.patientId == widget.patientId && (a.userType ?? 1) == widget.userTypeId &&
           a.appointmentId != widget.appointmentId &&
           (a.status?.toLowerCase().trim() ?? '') == 'completed').toList();
       visits.sort((a, b) {
@@ -877,6 +1117,8 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
   void dispose() {
     _sympCtrl.dispose(); _diagCtrl.dispose();
     _clinCtrl.dispose(); _advCtrl.dispose(); _invCtrl.dispose();
+    _medHistCtrl.dispose(); _dentHistCtrl.dispose(); _findingsCtrl.dispose(); _planCtrl.dispose();
+    _toothCtrl.dispose(); _workCtrl.dispose(); _lengthCtrl.dispose(); _paidCtrl.dispose(); _totalCtrl.dispose();
     _doctorIdSub.close();
     FocusManager.instance.removeListener(_onFocusChanged);
     WidgetsBinding.instance.removeObserver(this);
@@ -965,21 +1207,274 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
       ),
     );
     if (d == null || !mounted) return;
-    final t = await showTimePicker(
-      context: context,
-      initialTime: _followTime ?? const TimeOfDay(hour: 10, minute: 0),
-      builder: (ctx, child) => Theme(
-        data: Theme.of(ctx).copyWith(
-            colorScheme: const ColorScheme.light(primary: kPrimary)),
-        child: child!,
-      ),
-    );
-    setState(() { _followDate = d; _followTime = t; });
+    // Date only; a time comes from the free slots shown for that day.
+    setState(() { _followDate = d; _followTime = null; });
+    await _loadNextSlots();
+    if (!mounted) return;
+    await _askSlot();
+    if (mounted && _nextClosedMsg != null) {
+      final off = _nextDayOff;
+      final change = await showDialog<bool>(
+        context: context,
+        barrierDismissible: !off,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          icon: const Icon(Icons.event_busy_rounded, color: Colors.orange, size: 36),
+          title: Text(DateFormat('EEEE, d MMM yyyy').format(_followDate!), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          content: Text(off ? '$_nextClosedMsg\n\nPlease choose another date.' : '$_nextClosedMsg\n\nFollow-up date saved.',
+              textAlign: TextAlign.center),
+          actions: [
+            Row(children: [
+              if (!off) ...[
+                Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Change date'))),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(ctx, off),
+                  style: ElevatedButton.styleFrom(backgroundColor: kPrimaryDark, foregroundColor: Colors.white),
+                  child: Text(off ? 'Choose another date' : 'OK'),
+                ),
+              ),
+            ]),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      // A closed day is never kept: clear it, then reopen the picker.
+      if (off) setState(() { _followDate = null; _followTime = null; _nextFree = []; _nextPick = null; _bookNext = false; _nextQueue = false; });
+      if (change == true) await _pickDate();
+    }
+    if (mounted && _nextQueue && _nextPick == null) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          icon: const Icon(Icons.event_available_rounded, color: kPrimary, size: 36),
+          title: Text(DateFormat('EEEE, d MMM yyyy').format(_followDate!), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          content: Text(
+            _nextFree.isEmpty
+                ? 'This is a queue day. No time slot is needed: the patient joins the queue on this date.\n\nFollow-up date saved.'
+                : 'This day also runs a queue. The patient can join it on the day without a booked time.',
+            textAlign: TextAlign.center,
+          ),
+          actionsAlignment: MainAxisAlignment.center,
+          actions: [ElevatedButton(
+            onPressed: () => Navigator.pop(ctx),
+            style: ElevatedButton.styleFrom(backgroundColor: kPrimaryDark, foregroundColor: Colors.white),
+            child: const Text('OK'),
+          )],
+        ),
+      );
+    }
   }
+
+  /// Dentist: after the date, offers that day's free slots (only when there are any), grouped by
+  /// session. A time is only selected; "Book" confirms it (booked on save). "Save date only" keeps
+  /// a plain follow-up date.
+  Future<void> _askSlot() async {
+    final date = _followDate;
+    if (date == null || _nextFree.isEmpty) return;
+    // Grouped by the time of each slot (not by session: one session can span the whole day).
+    final byPart = <String, List<({int slotId, int mins})>>{};
+    for (final f in [..._nextFree]..sort((a, b) => a.mins.compareTo(b.mins))) {
+      final part = f.mins < 12 * 60 ? 'Morning' : (f.mins < 17 * 60 ? 'Afternoon' : 'Evening');
+      (byPart[part] ??= []).add(f);
+    }
+    ({int slotId, int mins})? sel;
+    final pick = await showDialog<({int slotId, int mins})>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setD) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Container(
+                  width: 40, height: 40,
+                  decoration: BoxDecoration(color: kPrimaryLight, borderRadius: BorderRadius.circular(12)),
+                  child: const Icon(Icons.event_available_rounded, color: kPrimary),
+                ),
+                const SizedBox(width: 12),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Next appointment', style: TextStyle(fontSize: 12, color: kTextMuted, fontWeight: FontWeight.w600)),
+                  Text(DateFormat('EEEE, d MMM yyyy').format(date),
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: kTextPrimary)),
+                ])),
+              ]),
+              const SizedBox(height: 14),
+              const Divider(height: 1, color: kBorder),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.only(top: 14),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    for (final e in byPart.entries) ...[
+                      Text(e.key,
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: kTextSecondary),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        for (final f in e.value)
+                          GestureDetector(
+                            onTap: () => setD(() => sel = f),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: sel == f ? kPrimaryDark : Colors.white,
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: sel == f ? kPrimaryDark : kBorder),
+                              ),
+                              child: Text(_fmtTimeOfDay(f.mins),
+                                  style: TextStyle(
+                                    fontSize: 13, fontWeight: FontWeight.w600,
+                                    color: sel == f ? Colors.white : kTextPrimary,
+                                  )),
+                            ),
+                          ),
+                      ]),
+                      const SizedBox(height: 16),
+                    ],
+                  ]),
+                ),
+              ),
+              const Divider(height: 1, color: kBorder),
+              const SizedBox(height: 12),
+              Row(children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Save date only'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: sel == null ? null : () => Navigator.pop(ctx, sel),
+                    style: ElevatedButton.styleFrom(backgroundColor: kPrimaryDark, foregroundColor: Colors.white),
+                    child: Text(sel == null ? 'Select a time' : 'Book ${_fmtTimeOfDay(sel!.mins)}'),
+                  ),
+                ),
+              ]),
+            ]),
+          ),
+        ),
+      )),
+    );
+    if (!mounted) return;
+    setState(() {
+      _bookNext = pick != null;
+      _nextPick = pick;
+      _followTime = pick == null ? null : TimeOfDay(hour: pick.mins ~/ 60, minute: pick.mins % 60);
+    });
+  }
+
+  // ── Optional: also book the next appointment (Dentist) ───────────────
+  // Later days only have time-slot sessions (queues are today-only), so the doctor picks a free time.
+  // Booked on save through walkInBook; today is excluded (the server may auto-start a same-day booking).
+  bool _bookNext = false;
+  List<({int slotId, int mins})> _nextFree = [];
+  bool _nextQueue = false; // the chosen day also has a queue session
+  String? _nextClosedMsg; // set only when the schedule loaded and the day has no queue and no free slot
+  bool _nextDayOff = false; // that day is not a working day: the date is not accepted
+  ({int slotId, int mins})? _nextPick;
+  String? _patientMobile; // walkInBook needs it; read from this patient's appointments
+
+  static int? _mins(String? t) {
+    if (t == null || t.isEmpty) return null;
+    final dt = DateTime.tryParse(t);
+    if (dt != null) return dt.hour * 60 + dt.minute;
+    final p = t.split(':');
+    final h = int.tryParse(p[0]);
+    return h == null ? null : h * 60 + (p.length > 1 ? (int.tryParse(p[1]) ?? 0) : 0);
+  }
+
+  static String _hhmm(int m) => '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
+
+  Future<void> _loadNextSlots() async {
+    final date = _followDate;
+    if (date == null) return;
+    setState(() { _nextFree = []; _nextPick = null; _bookNext = false; _nextQueue = false; _nextClosedMsg = null; _nextDayOff = false; });
+    var queue = false, dayOff = false;
+    String? closedMsg;
+    var free = <({int slotId, int mins})>[];
+    try {
+      if (DateUtils.dateOnly(date).isAfter(DateUtils.dateOnly(DateTime.now()))) {
+        // Online: the live schedule and the taken slots. Offline: the schedule already cached on the phone
+        // and no taken-slot info (the server refuses a taken slot when the queued booking syncs).
+        final dio = ref.read(dioProvider).value;
+        final api = dio == null ? null : ApiService(dio);
+        var schedule = ref.read(doctorSettingsViewModelProvider).doctorSchedule;
+        var booked = <MonthSlotData>[];
+        if (api != null) {
+          try {
+            schedule = await api.getDoctorSchedule(widget.doctorId, clinicId: widget.clinicId);
+            if (widget.clinicId != null) booked = await api.getBookedSlots(widget.doctorId, widget.clinicId!);
+          } catch (_) {/* keep the cached schedule */}
+        }
+        if (schedule == null) throw Exception('no schedule');
+        final dayName = const ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][date.weekday - 1];
+        final ds = DateFormat('yyyy-MM-dd').format(date);
+        final taken = {for (final b in booked) if (b.bookingDate?.startsWith(ds) == true) _mins(b.startTime)};
+        for (final d in schedule.schedule ?? []) {
+          if (d.day != dayName || (d.isEnabled ?? 0) != 1) continue;
+          for (final s in d.slots ?? []) {
+            final mode = s.bookingMode ?? 0;
+            if (mode == 1 || mode == 3) queue = true;
+            final int step = (s.slotDuration ?? 0).toInt();
+            final st = _mins(s.startTime), en = _mins(s.endTime);
+            if (!(mode == 2 || mode == 3) || step <= 0 || st == null || en == null || s.slotId == null) continue;
+            for (var m = st; m < en; m += step) {
+              if (!taken.contains(m)) free.add((slotId: s.slotId!, mins: m));
+            }
+          }
+        }
+        if (!queue && free.isEmpty) {
+          final open = (schedule.schedule ?? []).any((d) => d.day == dayName && (d.isEnabled ?? 0) == 1);
+          dayOff = !open;
+          closedMsg = open ? 'All appointment slots are booked on this day.' : 'The clinic is closed on this day.';
+        }
+      }
+    } catch (_) {
+      free = []; closedMsg = null; dayOff = false; // offline / failed: the date stays a plain follow-up date
+    }
+    if (mounted && _followDate == date) setState(() { _nextFree = free; _nextQueue = queue; _nextClosedMsg = closedMsg; _nextDayOff = dayOff; });
+  }
+
+  Future<void> _bookNextAppointment() async {
+    final date = _followDate;
+    if (!_bookNext || date == null) return;
+    final pick = _nextPick;
+    if (pick == null) { _showSnack('Next appointment not booked: select a time.', isError: true); return; }
+    final mobile = _patientMobile;
+    if (mobile == null) { _showSnack('Next appointment not booked: patient mobile not found.', isError: true); return; }
+    try {
+      // Same booking path as a walk-in: sent now when online, queued and synced later when offline.
+      final resp = await ref.read(receptionistLoginViewModelProvider.notifier).walkInBook({
+        'name': widget.patientName,
+        'mobile_no': mobile,
+        'doctor_id': widget.doctorId,
+        'appointment_date': DateFormat('yyyy-MM-dd').format(date),
+        'slot_id': pick.slotId,
+        'start_time': '${_hhmm(pick.mins)}:00',
+        'user_type': widget.userTypeId,
+        'patient_id': widget.patientId,
+        if (widget.clinicId != null) 'clinic_id': widget.clinicId,
+      }, isOnline: ref.read(connectivityNotifierProvider).isOnline);
+      if (resp.success != true) {
+        _showSnack('Next appointment not booked: ${resp.message ?? 'try from the home screen'}', isError: true);
+      }
+    } catch (e) {
+      _showSnack('Next appointment not booked: ${e.toString().replaceFirst('Exception: ', '')}', isError: true);
+    }
+  }
+
+  String _fmtTimeOfDay(int m) => TimeOfDay(hour: m ~/ 60, minute: m % 60).format(context);
 
   String? _validate() {
     _commitSymptomText();
-    final symptomsEmpty = _symptomChips.isEmpty;
+    final symptomsEmpty = _symptomChips.isEmpty && !_dentistRepeat;
     MedicineEntry? badMed;
     for (final m in _meds) {
       m.hasError = m.selectedName == null || m.medicineId == null;
@@ -1014,7 +1509,7 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
     });
 
     return symptomsEmpty
-        ? 'Please enter symptoms'
+        ? (_isDentist ? 'Please enter chief complaint' : 'Please enter symptoms')
         : 'Please select medicine name for Medicine ${_meds.indexOf(badMed!) + 1}';
   }
 
@@ -1043,7 +1538,8 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
     doctorId:      widget.doctorId,
     symptoms:      _symptomsText,
     diagnosis:     _diagCtrl.text.trim(),
-    clinicalNotes: _clinCtrl.text.trim().isEmpty ? null : _clinCtrl.text.trim(),
+    clinicalNotes: _caseSheetText(),
+    paidAmount:    double.tryParse(_paidCtrl.text.trim()),
     userType:      widget.userTypeId,
     appointmentId: widget.appointmentId,
     followUpDate:  _followUpStr(),
@@ -1227,6 +1723,8 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
     if (error != null) { debugPrint('[RxDebug] _completePrescription: validation failed: $error'); _showSnack(error, isError: true); return; }
     setState(() => _isSubmitting = true);
     try {
+      final photoErr = await _uploadPhotos();
+      if (photoErr != null) _showSnack("$photoErr Prescription will still be saved.", isError: true);
       debugPrint('[RxDebug] _completePrescription: calling insertPrescription…');
       await ref.read(prescriptionViewModelProvider.notifier).insertPrescription(_buildPrescription());
       debugPrint('[RxDebug] _completePrescription: insertPrescription returned, mounted=$mounted');
@@ -1234,6 +1732,8 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
       final state = ref.read(prescriptionViewModelProvider);
       debugPrint('[RxDebug] _completePrescription: state.error=${state.error}');
       if (state.error != null) { _showSnack(state.error!, isError: true); return; }
+      await _savePayment();
+      await _bookNextAppointment();
       await _afterSave(finish);
       if (!mounted) return;
       await _handleNextPatient();
@@ -1251,6 +1751,8 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
     if (error != null) { debugPrint('[RxDebug] _completeAndBack: validation failed: $error'); _showSnack(error, isError: true); return; }
     setState(() => _isSubmitting = true);
     try {
+      final photoErr = await _uploadPhotos();
+      if (photoErr != null) _showSnack("$photoErr Prescription will still be saved.", isError: true);
       debugPrint('[RxDebug] _completeAndBack: calling insertPrescription…');
       await ref.read(prescriptionViewModelProvider.notifier).insertPrescription(_buildPrescription());
       debugPrint('[RxDebug] _completeAndBack: insertPrescription returned, mounted=$mounted');
@@ -1258,6 +1760,8 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
       final state = ref.read(prescriptionViewModelProvider);
       debugPrint('[RxDebug] _completeAndBack: state.error=${state.error}');
       if (state.error != null) { _showSnack(state.error!, isError: true); return; }
+      await _savePayment();
+      await _bookNextAppointment();
       await _afterSave(finish);
       if (!mounted) return;
       // Fire-and-forget online — don't let endSession block or unmount the
@@ -1311,7 +1815,7 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
     final rx = PatientPrescription.fromFlatList(rows,
         fallbackPatientId: widget.patientId, fallbackPatientName: widget.patientName);
     // Moves on to the next patient once the print screen is closed.
-    await navigatorKey.currentState?.push(MaterialPageRoute(builder: (_) => PatientPrescriptionPdfScreen(prescription: rx)));
+    await navigatorKey.currentState?.push(MaterialPageRoute(builder: (_) => PatientPrescriptionPdfScreen(prescription: rx, appointmentId: widget.appointmentId)));
   }
 
   Future<void> _onSkip() async {
@@ -1541,13 +2045,155 @@ Widget build(BuildContext context) {
     ),
   );
 
+  Future<String>? _aiSummary; // kept while the screen is open: each request costs AI tokens
+
+  Future<String> _fetchAiSummary() async {
+    final dio = ref.read(dioProvider).value;
+    if (dio == null || !ref.read(connectivityNotifierProvider).isOnline) {
+      throw 'AI summary needs internet.';
+    }
+    try {
+      final r = await dio.post('doctor/insert/patientSummary/${widget.patientId}',
+          queryParameters: {'user_type': widget.userTypeId});
+      return '${r.data['visits']} visit(s). AI can make mistakes; check the history.\n\n${r.data['summary']}'
+          '${r.data['left'] == null ? '' : '\n\nAI tokens left: ${r.data['left']}'}';
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      throw data is Map && data['message'] != null ? '${data['message']}' : 'Could not make the summary.';
+    }
+  }
+
+  bool _aiOpen = false, _aiFailed = false;
+
+  /// Opens or folds the summary card. Asks the server only the first time, or after a failure.
+  void _toggleAiSummary() => setState(() {
+        _aiOpen = !_aiOpen;
+        if (_aiOpen && (_aiSummary == null || _aiFailed)) {
+          _aiFailed = false;
+          _aiSummary = _fetchAiSummary()..catchError((Object _) { _aiFailed = true; return ''; });
+        }
+      });
+
+  /// Inline, not a popup, so it can be read while writing.
+  Widget _aiSummaryCard() => _card(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        TextButton.icon(
+          onPressed: _toggleAiSummary,
+          style: TextButton.styleFrom(backgroundColor: kPurpleLight, foregroundColor: kPurpleDark),
+          icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+          label: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Text('AI summary'),
+            const SizedBox(width: 6),
+            Icon(_aiOpen ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 18),
+          ]),
+        ),
+        if (_aiOpen) ...[
+          _gap(10),
+          FutureBuilder<String>(
+            future: _aiSummary,
+            builder: (_, snap) => snap.connectionState != ConnectionState.done
+                ? const SizedBox(height: 60, child: Center(child: CircularProgressIndicator(color: kPrimary, strokeWidth: 2.5)))
+                : SelectableText(snap.hasError ? '${snap.error}' : snap.data!,
+                    style: const TextStyle(fontSize: 13, color: kTextPrimary, height: 1.4)),
+          ),
+        ],
+      ]));
+
+  final _photosKey = GlobalKey<PatientPhotosSectionState>();
+
+  // Dentist: the amount is a cell of the visit table instead.
+  // Consent sits last: diagnosis and treatment are filled by then. Print, get it signed, upload here.
+  Widget _consentCard() {
+    final specialization = _specialization;
+    return ConsentFormCard(
+      appointmentId: widget.appointmentId,
+      openForm: () => ConsentFormScreen(
+                    doctorId: widget.doctorId, specialization: specialization, patientName: widget.patientName, visitId: '${widget.patientId}_${widget.appointmentId}', appointmentId: widget.appointmentId, patientAge: widget.patientAge, patientGender: widget.patientGender, clinicId: widget.clinicId,
+                    caseInfo: {
+                      'Symptoms': _symptomsText,
+                      'Diagnosis': _diagCtrl.text.trim(),
+                      'Medical history': [..._medConditions.where(_medChecked.contains), _medHistCtrl.text.trim()].where((s) => s.isNotEmpty).join(', '),
+                      'Findings': _findingsCtrl.text.trim(),
+                      'Tests': _invCtrl.text.trim(),
+                      'Treatment': [_planCtrl.text.trim(), _workCtrl.text.trim()].where((s) => s.isNotEmpty).join(', '),
+                      'Tooth no': _toothCtrl.text.trim(),
+                      'Working length': _lengthCtrl.text.trim(),
+                    }),
+    );
+  }
+
+  // Dentist: Amount / Paid are in Today's visit instead.
+  Widget _paymentSection() {
+    if (_isDentist) return const SizedBox.shrink();
+    const money = TextInputType.numberWithOptions(decimal: true);
+    Widget field(TextEditingController c, String label) => TextField(
+          controller: c, keyboardType: money,
+          onChanged: (_) => setState(() {}),
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          decoration: _ideco('₹').copyWith(labelText: label, floatingLabelBehavior: FloatingLabelBehavior.always),
+        );
+    final due = dueOf(_totalCtrl.text, double.tryParse(_paidCtrl.text.trim()) ?? 0);
+    return _card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _secLabel('Payment (optional)'), _gap(14),
+      Row(children: [
+        Expanded(child: field(_totalCtrl, 'Amount')),
+        const SizedBox(width: 10),
+        Expanded(child: field(_paidCtrl, 'Paid')),
+      ]),
+      _gap(8),
+      Text('Due: ${due.isEmpty ? '—' : '₹$due'}',
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: kTextSecondary)),
+    ]));
+  }
+
+  // Optional: saved only when an amount was entered. A failure only warns, the
+  // prescription is still saved.
+  Future<void> _savePayment() async {
+    // Paid travels with the prescription (paidAmount), which is all that offline can do. Online it is also
+    // saved directly: the server upserts, so twice is harmless, and it still works against a server that
+    // does not know paid_amount yet.
+    final amount = double.tryParse(_paidCtrl.text.trim());
+    if (amount == null || amount <= 0 || !ref.read(connectivityNotifierProvider).isOnline) return;
+    try {
+      await ref.read(dioProvider).value?.post('doctor/insert/appointmentPayment', data: {
+        'appointment_id': widget.appointmentId, 'amount': amount, 'mode': 'cash', 'status': 'paid',
+      });
+    } catch (_) {}
+  }
+
+  Widget _photosSection() {
+    final doctors = ref.watch(doctorLoginViewModelProvider).phoneCheckResult.valueOrNull;
+    final spec = doctors == null || doctors.isEmpty ? null : doctors.first.specialization;
+    // shortcut: hidden while specialization is unknown (not loaded), shown once it matches.
+    if (!kPhotoSpecializations.contains(spec)) return const SizedBox.shrink();
+    return PatientPhotosSection(
+      key: _photosKey,
+      patientId: widget.patientId,
+      userType: widget.userTypeId,
+      appointmentId: widget.appointmentId,
+    );
+  }
+
+  // Uploads picked photos before the prescription is saved, so a failed
+  // upload stops the save and the doctor can retry. Null = ok / nothing picked.
+  Future<String?> _uploadPhotos() async {
+    final s = _photosKey.currentState;
+    debugPrint('[RxDebug] photos: section mounted=${s != null}');
+    return s?.uploadPending();
+  }
+
   // ── Desktop — 3-column ───────────────────────────────────────────
-  Widget _desktopBody(List<Medicine> medicines) => Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _desktopBody(List<Medicine> medicines) => LayoutBuilder(builder: (context, box) {
+    // The medicines column always keeps at least 420 (its table scrolls sideways).
+    const minL = 260.0, minR = 220.0;
+    final free = box.maxWidth - 420 - 2 * ResizeHandle.width;
+    final left = _leftW.clamp(minL, (free - minR).clamp(minL, double.infinity));
+    final right = _rightW.clamp(minR, (free - left).clamp(minR, double.infinity));
+    return Row(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       // Left: Patient info + text fields
       SizedBox(
-        width: 300,
+        width: left,
         child: Container(
           decoration: const BoxDecoration(
             color: Colors.white,
@@ -1556,14 +2202,26 @@ Widget build(BuildContext context) {
           child: ListView(
             padding: EdgeInsets.fromLTRB(16, 14, 16, _listPadBottom),
             children: [
-              _symptomsSection(), _gap(10),
-              _textSection('Diagnosis', _diagCtrl, 'Enter diagnosis…'), _gap(10),
-              _textSection('Investigation', _invCtrl, 'Tests advised — e.g. CBC, X-ray chest…'),
+              _historyAndAi(),
+              if (!_isDentist) ...[_symptomsSection(), _gap(10)], // dentist: shown inside _dentalSection, with the case sheet
+              _dentalSection(),
+              if (!_isDentist) ...[
+                _textSection('Diagnosis', _diagCtrl, 'Enter diagnosis…'), _gap(10),
+              ],
+              _textSection('Investigation', _invCtrl, 'Tests advised — e.g. CBC, X-ray chest…'), _gap(10), // dentists order tests too (X-ray, CBC)
+              _photosSection(),
               // _gap(10),
               // _textSection('Clinical Notes', _clinCtrl, 'Optional clinical notes…'),
             ],
           ),
         ),
+      ),
+      ResizeHandle(
+        onStart: () => _leftW = left,
+        onDrag: (dx) => setState(() =>
+            _leftW = (_leftW + dx).clamp(minL, (free - right).clamp(minL, double.infinity))),
+        onEnd: () => savePaneSize('rx_left_width', _leftW),
+        onReset: () { setState(() => _leftW = 300); savePaneSize('rx_left_width', 300); },
       ),
       // Center: Medicines
       Expanded(
@@ -1578,9 +2236,16 @@ Widget build(BuildContext context) {
           _bottomBar(),
         ]),
       ),
+      ResizeHandle(
+        onStart: () => _rightW = right,
+        onDrag: (dx) => setState(() =>
+            _rightW = (_rightW - dx).clamp(minR, (free - left).clamp(minR, double.infinity))),
+        onEnd: () => savePaneSize('rx_right_width', _rightW),
+        onReset: () { setState(() => _rightW = 260); savePaneSize('rx_right_width', 260); },
+      ),
       // Right: Follow-up & advice
       SizedBox(
-        width: 260,
+        width: right,
         child: Container(
           decoration: const BoxDecoration(
             color: Colors.white,
@@ -1588,33 +2253,44 @@ Widget build(BuildContext context) {
           ),
           child: ListView(
             padding: EdgeInsets.fromLTRB(16, 14, 16, _listPadBottom),
-            children: [_followUpCard()],
+            children: [_followUpCard(), _gap(10), _paymentSection(), _gap(10), _consentCard()],
           ),
         ),
       ),
     ],
-  );
+    );
+  });
 
   // ── Tablet — 2-column ────────────────────────────────────────────
   Widget _mobileBody(List<Medicine> medicines) {
     if (_isTablet) {
       return Stack(children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(
-            flex: 4,
+        LayoutBuilder(builder: (context, box) => Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SizedBox(
+            width: box.maxWidth * _split.clamp(0.3, 0.65),
             child: ListView(
               padding: EdgeInsets.fromLTRB(16, 14, 10, _listPadBottom),
               children: [
-                _symptomsSection(), _gap(10),
-                _textSection('Diagnosis', _diagCtrl, 'Enter diagnosis…'), _gap(10),
-                _textSection('Investigation', _invCtrl, 'Tests advised — e.g. CBC, X-ray chest…'), _gap(10),
+                _historyAndAi(),
+                if (!_isDentist) ...[_symptomsSection(), _gap(10)], // dentist: shown inside _dentalSection, with the case sheet
+                _dentalSection(),
+                if (!_isDentist) ...[
+                  _textSection('Diagnosis', _diagCtrl, 'Enter diagnosis…'), _gap(10),
+                ],
+                _textSection('Investigation', _invCtrl, 'Tests advised — e.g. CBC, X-ray chest…'), _gap(10), // dentists order tests too (X-ray, CBC)
+                _photosSection(), _gap(10),
                 // _textSection('Clinical Notes', _clinCtrl, 'Optional clinical notes…'), _gap(10),
-                _followUpCard(),
+                _followUpCard(), _gap(10), _paymentSection(), _gap(10), _consentCard(),
               ],
             ),
           ),
+          ResizeHandle(
+            onStart: () => _split = _split.clamp(0.3, 0.65),
+            onDrag: (dx) => setState(() => _split = (_split + dx / box.maxWidth).clamp(0.3, 0.65)),
+            onEnd: () => savePaneSize('rx_tablet_split', _split),
+            onReset: () { setState(() => _split = 4 / 9); savePaneSize('rx_tablet_split', 4 / 9); },
+          ),
           Expanded(
-            flex: 5,
             child: ListView(
               padding: EdgeInsets.fromLTRB(10, 14, 16, _listPadBottom),
               children: [
@@ -1623,7 +2299,7 @@ Widget build(BuildContext context) {
               ],
             ),
           ),
-        ]),
+        ])),
         _bottomBar(),
       ]);
     }
@@ -1632,14 +2308,19 @@ Widget build(BuildContext context) {
       ListView(
         padding: EdgeInsets.fromLTRB(14, 14, 14, _listPadBottom),
         children: [
-          _symptomsSection(), _gap(10),
-          _textSection('Diagnosis', _diagCtrl, 'Enter diagnosis…'), _gap(12),
-          _textSection('Investigation', _invCtrl, 'Tests advised — e.g. CBC, X-ray chest…'), _gap(12),
+          _historyAndAi(),
+          if (!_isDentist) ...[_symptomsSection(), _gap(10)], // dentist: shown inside _dentalSection, with the case sheet
+          _dentalSection(),
+          if (!_isDentist) ...[
+            _textSection('Diagnosis', _diagCtrl, 'Enter diagnosis…'), _gap(12),
+          ],
+          _textSection('Investigation', _invCtrl, 'Tests advised — e.g. CBC, X-ray chest…'), _gap(12), // dentists order tests too (X-ray, CBC)
+          _photosSection(), _gap(12),
           // _textSection('Clinical Notes', _clinCtrl, 'Optional clinical notes…'), _gap(12),
           _medicinesHeader(), _gap(10),
           ..._medSection(medicines),
           _gap(12),
-          _followUpCard(),
+          _followUpCard(), _gap(12), _paymentSection(), _gap(12), _consentCard(),
         ],
       ),
       _bottomBar(),
@@ -1660,6 +2341,170 @@ Widget build(BuildContext context) {
         ],
       ])));
 
+  String? get _specialization {
+    final d = ref.watch(doctorLoginViewModelProvider).phoneCheckResult.valueOrNull;
+    return d == null || d.isEmpty ? null : d.first.specialization;
+  }
+
+  bool get _isDentist => _specialization == 'Dentist';
+
+  /// Dentist's repeat visit: the first visit's case sheet exists, so only the visit row
+  /// (tooth, work, length, amount, next appointment) is filled; chief complaint is not asked.
+  bool get _dentistRepeat => _isDentist && _prevCaseSheet != null;
+
+  // Editing saves a NEW case sheet on this visit; the newest one is what later visits show.
+  bool _editCaseSheet = false;
+  bool get _showFullSheet => _prevCaseSheet == null || _editCaseSheet;
+
+  void _startEditCaseSheet() {
+    // Fill the form from the saved text.
+    String field(String label) {
+      for (final l in (_prevCaseSheet ?? '').split('\n')) {
+        if (l.startsWith('$label:')) return l.substring(label.length + 1).trim();
+      }
+      return '';
+    }
+    final cc = field('Chief complaint').split(',').map((s) => s.trim()).where((s) => s.isNotEmpty);
+    setState(() {
+      if (_symptomChips.isEmpty) _symptomChips.addAll(cc); // the case sheet's complaint, editable above
+      _fillMedicalHistory(field('Medical history'));
+      _dentHistCtrl.text = field('Dental history');
+      _findingsCtrl.text = field('Findings');
+      _editCaseSheet = true;
+    });
+  }
+
+  // Known condition names become ticks, the rest "Other".
+  void _fillMedicalHistory(String saved) {
+    final med = saved.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+    _medChecked..clear()..addAll(med.where(_medConditions.contains));
+    _medHistCtrl.text = med.where((s) => !_medConditions.contains(s)).join(', ');
+  }
+
+  /// Case sheet as plain text (Dentist only); other doctors keep the old clinical-notes value.
+  String? _caseSheetText() {
+    final parts = <String>[];
+    if (_isDentist) {
+      void add(String label, String v) { if (v.trim().isNotEmpty) parts.add('$label: ${v.trim()}'); }
+      if (_showFullSheet) { // a repeat visit saves a case sheet only when the doctor chose Edit
+        add('Chief complaint', _symptomsText);
+        add('Medical history', [..._medConditions.where(_medChecked.contains), _medHistCtrl.text.trim()]
+            .where((s) => s.isNotEmpty).join(', '));
+        add('Dental history', _dentHistCtrl.text);
+        add('Findings', _findingsCtrl.text);
+      }
+      add('Treatment plan', _planCtrl.text); // every visit
+      add('Work details', _workCtrl.text);
+      add('Tooth no', _toothCtrl.text);
+      add('Working length', _lengthCtrl.text);
+      if (_treatmentDone) add('Treatment completed', 'Yes');
+    }
+    if (_totalCtrl.text.trim().isNotEmpty) parts.add('Total amount: ${_totalCtrl.text.trim()}'); // every doctor
+    final old = _clinCtrl.text.trim();
+    if (old.isNotEmpty) parts.add(old);
+    return parts.isEmpty ? null : parts.join('\n');
+  }
+
+  // Treatment plan is written at every visit; the rest of the case sheet is once (or via Edit).
+  String? _lastPlanDate; // the visit the prefilled plan came from
+
+  bool _treatmentDone = false; // ticked: the next visit starts a new case
+
+  Widget _planSection() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _textSection(_lastPlanDate == null ? 'Treatment plan' : 'Treatment plan (from $_lastPlanDate)', _planCtrl,
+            'Planned treatment…', key: null),
+        Builder(builder: (context) {
+          final c = Theme.of(context).colorScheme.primary;
+          return Container(
+            margin: const EdgeInsets.only(top: 8),
+            decoration: BoxDecoration(
+              color: _treatmentDone ? c.withOpacity(.08) : Colors.transparent,
+              border: Border.all(color: _treatmentDone ? c : Colors.grey.shade300, width: _treatmentDone ? 1.4 : 1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: CheckboxListTile(
+                value: _treatmentDone,
+                onChanged: (v) => setState(() => _treatmentDone = v ?? false),
+                title: const Text('Treatment completed', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                subtitle: const Text('Next visit starts a new case', style: TextStyle(fontSize: 12)),
+                controlAffinity: ListTileControlAffinity.leading,
+                activeColor: c,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                dense: true,
+              ),
+            ),
+          );
+        }),
+      ]);
+
+  /// Top of the screen: past visits, then the AI summary.
+  Widget _historyAndAi() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _visitHistoryTable(), // carries its own bottom margin; nothing when there are no past visits
+        if (kAiReportsEnabled && _previousVisitsCache.isNotEmpty) ...[
+          _aiSummaryCard(),
+          _gap(10),
+        ],
+      ]);
+
+  Widget _dentalSection() {
+    if (!_isDentist) return const SizedBox.shrink();
+    if (!_showFullSheet) {
+      return Column(children: [
+        _symptomsSection(), _gap(10),
+        _card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: _secLabel('Case sheet')),
+            TextButton.icon(
+              onPressed: _startEditCaseSheet,
+              icon: const Icon(Icons.edit_outlined, size: 16),
+              label: const Text('Edit'),
+            ),
+          ]),
+          _gap(8),
+          Text(_prevCaseSheet!, style: const TextStyle(fontSize: 13, color: kTextSecondary)),
+        ])), _gap(10),
+        _planSection(),
+        _todayVisitCard(),
+      ]);
+    }
+    // Edit opens in place: the case sheet card is swapped for its inputs, nothing else moves.
+    return Column(children: [
+      _symptomsSection(), _gap(10),
+      if (_prevCaseSheet != null)
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            onPressed: () => setState(() => _editCaseSheet = false),
+            child: const Text('Cancel edit'),
+          ),
+        ),
+      _card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _secLabel('Medical history'), _gap(8),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          for (final c in _medConditions)
+            FilterChip(
+              label: Text(c),
+              selected: _medChecked.contains(c),
+              onSelected: (v) => setState(() => v ? _medChecked.add(c) : _medChecked.remove(c)),
+            ),
+        ]),
+        _gap(8),
+        TextField(
+          controller: _medHistCtrl, maxLines: 2,
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF1A1D2E)),
+          decoration: _ideco('Other — allergy, current medicines…'),
+        ),
+      ])), _gap(10),
+      _textSection('Dental history', _dentHistCtrl, 'Previous dental treatment…'), _gap(10),
+      _textSection('Findings', _findingsCtrl, 'Examination findings…'), _gap(10),
+      _planSection(),
+      _todayVisitCard(), _gap(10),
+    ]);
+  }
+
   void _addSymptom(String symptom) {
     setState(() {
       if (!_symptomChips.any((c) => c.toLowerCase() == symptom.toLowerCase())) {
@@ -1672,7 +2517,7 @@ Widget build(BuildContext context) {
   }
 
   void _onSymptomChanged(String v) {
-    if (v.contains(',') || (v.trim().isNotEmpty && v.endsWith(' '))) {
+    if (v.contains(',')) { // not on space: "BP low, pulse rate 72" is typed as whole sentences
       setState(() {
         _commitSymptomText();
         _symptomsError = false;
@@ -1707,7 +2552,7 @@ Widget build(BuildContext context) {
         }
       },
       child: KeyedSubtree(key: _sympKey, child: _card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _secLabel('Symptoms *'), _gap(8),
+        _secLabel(_isDentist ? (_dentistRepeat ? 'Chief complaint' : 'Chief complaint *') : 'Symptoms *'), _gap(8),
         // One box: pills + typing area together
         GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -1743,7 +2588,7 @@ Widget build(BuildContext context) {
                     decoration: InputDecoration(
                       isDense: true, border: InputBorder.none,
                       contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                      hintText: _symptomChips.isEmpty ? 'Enter patient symptoms…' : 'Add another…',
+                      hintText: _symptomChips.isEmpty ? (_isDentist ? 'Enter chief complaint…' : 'Enter patient symptoms…') : 'Add another…',
                       hintStyle: const TextStyle(fontSize: 12, color: kTextMuted),
                     ),
                   ),
@@ -1915,8 +2760,9 @@ List<Widget> _buildMedCards(List<Medicine> medicines) {
   )));
 
   Widget _followUpCard() => _card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    _secLabel('Follow-up & Advice'), _gap(12),
-    GestureDetector(
+    _secLabel(_isDentist ? 'Advice' : 'Follow-up & Advice'), _gap(12),
+    // Dentist: the next appointment is a cell of the visit table.
+    if (!_isDentist) GestureDetector(
       onTap: _pickDate,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
@@ -1943,7 +2789,7 @@ List<Widget> _buildMedCards(List<Medicine> medicines) {
         ]),
       ),
     ),
-    _gap(10),
+    if (!_isDentist) _gap(10),
     TextField(
       controller: _advCtrl, maxLines: 3,
       style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF1A1D2E)),
@@ -2148,7 +2994,7 @@ void _onTypeChange(MedicineType t) {
   e.medicineId = null; e.selectedName = null; e.searchText = '';
   
   // ← Type-specific default dosage
-  switch (t) {
+  switch (t.base) {
     case MedicineType.powders:
       e.dosage = '½ tsp-0-½ tsp';
       e.frequency = '1-0-1';
@@ -2238,7 +3084,7 @@ void _onTypeChange(MedicineType t) {
   );
 
   Widget _body() {
-    switch (e.type) {
+    switch (e.type.base) {
       case MedicineType.tablet:    return _commonBody();
       case MedicineType.syrups:     return _commonBody();
           case MedicineType.drops:     return _dropsBody();
@@ -2249,6 +3095,7 @@ void _onTypeChange(MedicineType t) {
       case MedicineType.sprays:     return _sprayBody();
        case MedicineType.powders:   return _powdersBody();
       case MedicineType.consumables: return _nameSearch(); // syringe, IV set: just name + qty
+      default: return _commonBody(); // unreachable: `base` never returns ids 10-19
     }
   }
 
@@ -2380,10 +3227,10 @@ Widget _inhalersBody() => Column(crossAxisAlignment: CrossAxisAlignment.start, c
 ]);
 
   Widget _dosagePicker({String? label}) => SlotPickerField(
-    key: ValueKey('dosage_${e.type.name}'),
+    key: ValueKey('dosage_${e.type.base.name}'),
     label: label ?? 'Dosage per slot',
     subLabel: 'Morning – Afternoon – Night',
-    typeKey: e.type.name,
+    typeKey: e.type.base.name,
     accentColor: e.type.color,
     initialValue: e.dosage,
     optsMap: _kDosageOpts,

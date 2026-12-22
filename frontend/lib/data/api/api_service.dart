@@ -142,6 +142,12 @@ abstract class ApiService {
     @Part(name: "clinic_images") List<MultipartFile>? clinicImages,
   );
 
+  @DELETE("login/doctor/{id}/image")
+  Future<dynamic> removeDoctorImage(@Path("id") int id);
+
+  @DELETE("login/patient/{id}/image")
+  Future<dynamic> removePatientImage(@Path("id") int id);
+
   @DELETE("login/deleteClinic/{clinic_id}/{doctor_id}")
   Future<dynamic> deleteClinic(
     @Path("clinic_id") String clinicId,
@@ -189,6 +195,13 @@ abstract class ApiService {
 
   @POST("doctor/insert/insertMedicine")
   Future<dynamic> addMedicine(@Body() Medicine medicine);
+
+  @PUT("doctor/index/updateMedicine/{doctor_id}/{medicine_id}")
+  Future<dynamic> updateMedicine(
+    @Path("doctor_id") int doctorId,
+    @Path("medicine_id") int medicineId,
+    @Body() Medicine medicine,
+  );
 
   @POST("doctor/insert/insertPrescription")
   Future<dynamic> insertPrescription(@Body() PrescriptionModel prescription);
@@ -277,6 +290,11 @@ Future<AppointmentResponseModel> queuePauseEmergency(
   @POST("doctor/insert/appointment/cancelByDoctor")
   Future<AppointmentResponseModel> cancelByDoctor(
     @Body() AppointmentRequestModel appointmentRequest,
+  );
+
+  @POST("doctor/insert/appointment/reschedule")
+  Future<AppointmentResponseModel> rescheduleByDoctor(
+    @Body() Map<String, dynamic> body,
   );
 
   @POST("doctor/insert/walkInBook")

@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:qless/core/specializations.dart';
 import 'package:qless/domain/models/doctor_details.dart';
 import 'package:qless/presentation/patient/providers/patient_view_model_provider.dart';
 import 'package:qless/presentation/patient/screens/book_appointment_screen.dart';
@@ -252,7 +253,7 @@ class DoctorExploreScreenState extends ConsumerState<DoctorExploreScreen>
         result.add(s);
       }
     }
-    return result;
+    return allSpecialties(result);
   }
 
   Widget _fade(int i, Widget child) => AnimatedBuilder(

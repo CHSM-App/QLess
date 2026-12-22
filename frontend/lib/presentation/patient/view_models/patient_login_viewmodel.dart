@@ -86,7 +86,9 @@ class PatientLoginViewmodel extends StateNotifier<PatientLoginState> {
   Future<void> loadFromStoragePatient() async {
     final name = await TokenStorage.getValue('name');
     final mobileNo = await TokenStorage.getValue('mobile_no');
-    final email = await TokenStorage.getValue('email');
+    final storedEmail = await TokenStorage.getValue('email');
+    // Older builds stored the literal text "null" for a missing email.
+    final email = storedEmail == 'null' ? '' : storedEmail;
     final roleId = await TokenStorage.getValue('role_id');
 
     final token = await TokenStorage.getValue('token');

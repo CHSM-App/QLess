@@ -214,6 +214,37 @@ void main() {
       }, doctorId: 1);
       expect(rx!.medicines!.single.medicineId, 99);
     });
+
+    test('a medicine edited offline: one queued edit, sent once, cache follows the server id', () async {
+      await store.cacheMedicines(1, [Medicine(medicineId: 7, doctorId: 1, medicineName: 'Dolo', medTypeId: 1)]);
+      await store.enqueueUpdateMedicine(Medicine(medicineId: 7, doctorId: 1, medicineName: 'Dolo 650', medTypeId: 1));
+      await store.enqueueUpdateMedicine(Medicine(medicineId: 7, doctorId: 1, medicineName: 'Dolo 650 mg', medTypeId: 1));
+      expect((await store.getCachedMedicines(1)).single.medicineName, 'Dolo 650 mg');
+
+      final sent = <Map<String, dynamic>>[];
+      await store.flushPendingMedicineUpdates((b) async {
+        sent.add(b);
+        return {'success': 1, 'medicine_id': 8}; // the server moved the doctor to another row
+      }, doctorId: 1);
+      expect(sent, hasLength(1));
+      expect(sent.single['medicine_name'], 'Dolo 650 mg');
+      expect((await store.getCachedMedicines(1)).single.medicineId, 8);
+      expect(await store.pendingOpsCount(), 0);
+    });
+
+    test('editing a medicine added offline changes the queued add, not a second request', () async {
+      final tempId = await store.enqueueAddMedicine(Medicine(doctorId: 1, medicineName: 'Zincovt', medTypeId: 1));
+      await store.enqueueUpdateMedicine(Medicine(medicineId: tempId, doctorId: 1, medicineName: 'Zincovit', medTypeId: 1));
+      expect(await store.pendingOpsCount(), 1);
+
+      Map<String, dynamic>? sent;
+      await store.flushPendingMedicines((b) async {
+        sent = b;
+        return {'success': 1, 'medicine_id': 50};
+      }, doctorId: 1);
+      expect(sent!['medicine_name'], 'Zincovit');
+      expect((await store.getCachedMedicines(1)).single.medicineId, 50);
+    });
   });
 
   group('sessions from the schedule (offline start)', () {

@@ -19,6 +19,7 @@
     "@anthropic-ai/sdk": "^1.14.0",
     "axios": "^1.21.1",
     "bcryptjs": "^3.0.2",
+    "compression": "^1.8.2",
     "cors": "^2.8.6",
     "debug": "^4.4.3",
     "dotenv": "^17.2.1",
@@ -29,7 +30,7 @@
     "helmet": "^8.2.0",
     "jsonwebtoken": "^9.0.2",
     "morgan": "^1.12.1",
-    "mssql": "^11.0.2",
+    "mssql": "^12.8.6",
     "multer": "^2.5.0",
     "node-cron": "^4.2.1",
     "socket.io": "^4.8.4"

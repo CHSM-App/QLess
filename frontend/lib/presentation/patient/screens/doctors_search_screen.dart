@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:qless/core/specializations.dart';
 import 'package:qless/core/utils/name_utils.dart';
 import 'package:qless/domain/models/doctor_details.dart';
 import 'package:qless/domain/models/family_member.dart';
@@ -334,7 +335,7 @@ class _DoctorSearchScreenState extends ConsumerState<DoctorSearchScreen> {
       final s = d.specialization?.trim() ?? '';
       if (s.isNotEmpty && seen.add(s.toLowerCase())) result.add(_cap(s));
     }
-    return result;
+    return allSpecialties(result);
   }
 
   Future<void> _refresh() async {

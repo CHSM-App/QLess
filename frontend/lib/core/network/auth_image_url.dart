@@ -18,6 +18,9 @@ String? authImageUrlFor(String? url, String? accessToken) {
   // Only sign URLs that hit our /uploads/ bucket. Leave third-party / asset
   // URLs alone so they don't get a stray ?token= appended.
   if (!url.contains('/uploads/')) return url;
+  // Production host 404s every /uploads/* before node; /files/uploads/* reaches it.
+  url = url.replaceFirstMapped(
+      RegExp(r'^(https?://[^/]+)/uploads/'), (m) => '${m[1]}/files/uploads/');
   if (accessToken == null || accessToken.isEmpty) return url;
   final sep = url.contains('?') ? '&' : '?';
   return '$url${sep}token=${Uri.encodeQueryComponent(accessToken)}';

@@ -78,19 +78,13 @@ IconData _iconForSpec(String? s) =>
     _kIconPalette[_hashIndex(s, _kIconPalette.length)];
 
 List<Map<String, dynamic>> _buildSpecialtyList(List<DoctorDetails> doctors) {
-  final seen = <String>{};
-  final result = <Map<String, dynamic>>[];
-  for (final d in doctors) {
-    final s = d.specialization?.trim();
-    if (s != null && s.isNotEmpty && seen.add(s.toLowerCase())) {
-      result.add({
-        'name': s,
-        'icon': _iconForSpec(s),
-        'color': _accentForSpec(s),
-      });
-    }
-  }
-  return result;
+  final fromDoctors = doctors
+      .map((d) => d.specialization?.trim() ?? '')
+      .where((s) => s.isNotEmpty);
+  return [
+    for (final s in allSpecialties(fromDoctors))
+      {'name': s, 'icon': _iconForSpec(s), 'color': _accentForSpec(s)},
+  ];
 }
 
 // ── Flat card helper ────────────────────────────────────────────────

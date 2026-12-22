@@ -172,6 +172,69 @@ BEGIN
     END
 END
 `,
+
+    // Edit one medicine of this doctor's list. Medicine_Master is shared by all doctors, so it is changed
+    // in place only when no other doctor uses it; otherwise the doctor is moved to a matching or new row.
+    // Old prescriptions keep pointing at the same medicine_id.
+    Update: `
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @operation = 'Update'
+    BEGIN
+        IF NOT EXISTS (SELECT 1 FROM dbo.Doctor_Medicine
+                       WHERE doctor_id = @doctor_id AND medicine_id = @medicine_id AND is_active = 1)
+        BEGIN
+            SELECT 'No medicine found to update.' AS Message;
+            RETURN;
+        END
+
+        DECLARE @newId INT;
+        SELECT @newId = medicine_id FROM dbo.Medicine_Master
+        WHERE medicine_name    = @medicine_name
+          AND medicine_type_id = @medicine_type_id
+          AND ISNULL(brand_name, '') = ISNULL(@brand_name, '')
+          AND ISNULL(strength, '')   = ISNULL(@strength, '');
+
+        IF @newId = @medicine_id
+        BEGIN
+            -- same key: only the components can differ
+            UPDATE dbo.Medicine_Master SET components = @components WHERE medicine_id = @medicine_id;
+            SELECT 'Medicine updated successfully.' AS Message, @medicine_id AS medicine_id;
+            RETURN;
+        END
+
+        IF @newId IS NULL
+        BEGIN
+            IF NOT EXISTS (SELECT 1 FROM dbo.Doctor_Medicine
+                           WHERE medicine_id = @medicine_id AND doctor_id <> @doctor_id)
+            BEGIN
+                UPDATE dbo.Medicine_Master
+                SET medicine_name = @medicine_name, medicine_type_id = @medicine_type_id,
+                    brand_name = @brand_name, strength = @strength, components = @components
+                WHERE medicine_id = @medicine_id;
+                SELECT 'Medicine updated successfully.' AS Message, @medicine_id AS medicine_id;
+                RETURN;
+            END
+
+            INSERT INTO dbo.Medicine_Master (medicine_name, medicine_type_id, brand_name, strength, components)
+            VALUES (@medicine_name, @medicine_type_id, @brand_name, @strength, @components);
+            SET @newId = SCOPE_IDENTITY();
+        END
+
+        -- move this doctor's link to @newId (the old row stays for other doctors and old prescriptions)
+        UPDATE dbo.Doctor_Medicine SET is_active = 0
+        WHERE doctor_id = @doctor_id AND medicine_id = @medicine_id;
+
+        IF EXISTS (SELECT 1 FROM dbo.Doctor_Medicine WHERE doctor_id = @doctor_id AND medicine_id = @newId)
+            UPDATE dbo.Doctor_Medicine SET is_active = 1 WHERE doctor_id = @doctor_id AND medicine_id = @newId;
+        ELSE
+            INSERT INTO dbo.Doctor_Medicine (doctor_id, medicine_id, is_active) VALUES (@doctor_id, @newId, 1);
+
+        SELECT 'Medicine updated successfully.' AS Message, @newId AS medicine_id;
+    END
+END
+`,
   },
   // any other @operation value (the procedure ran none of its branches)
   other: `

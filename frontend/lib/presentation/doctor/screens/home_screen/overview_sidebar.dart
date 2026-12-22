@@ -207,6 +207,8 @@ extension _OverviewSidebarView on _QueueHomePageState {
     final allClinics = fromClinics.isNotEmpty ? fromClinics : fromCheck;
     final multiClinic = allClinics.length > 1;
     final isReceptionist = ref.read(tokenProvider).roleId == 3;
+    final photoUrl = ref.watch(authImageUrlProvider)(
+        fromCheck.isNotEmpty ? fromCheck.first.image : null);
 
     return Container(
       decoration: const BoxDecoration(
@@ -228,11 +230,19 @@ extension _OverviewSidebarView on _QueueHomePageState {
                   border: Border.all(color: const Color(0xFF9FE1CB), width: 2),
                 ),
                 alignment: Alignment.center,
-                child: Text(initials,
-                    style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w700,
-                      color: kPrimaryDark, letterSpacing: 0.4,
-                    )),
+                clipBehavior: Clip.antiAlias,
+                child: (!isReceptionist && photoUrl != null && photoUrl.isNotEmpty)
+                    ? Image.network(photoUrl,
+                        width: 42, height: 42, fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Text(initials,
+                            style: const TextStyle(
+                                fontSize: 14, fontWeight: FontWeight.w700,
+                                color: kPrimaryDark)))
+                    : Text(initials,
+                        style: const TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w700,
+                          color: kPrimaryDark, letterSpacing: 0.4,
+                        )),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -434,8 +444,11 @@ extension _OverviewSidebarView on _QueueHomePageState {
         ],
       ),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      child: Row(children: [
-        // slot time badge
+      child: LayoutBuilder(builder: (context, c) {
+        // Small screens: show the In Progress chip under the time badge to avoid overflow.
+        final narrow = c.maxWidth < 330;
+        return Row(children: [
+        Column(mainAxisSize: MainAxisSize.min, children: [
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           decoration: const BoxDecoration(
@@ -454,13 +467,18 @@ extension _OverviewSidebarView on _QueueHomePageState {
                     color: kPrimaryDark, height: 1.1)),
           ]),
         ),
-        const SizedBox(width: 12),
+        if (isIP && narrow) ...[
+          const SizedBox(height: 4),
+          _badgeDot('In Progress', kPrimaryLight, kPrimaryDark, kPrimary),
+        ],
+        ]),
+        SizedBox(width: narrow ? 10 : 12),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(name,
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kTextPrimary),
               overflow: TextOverflow.ellipsis),
           const SizedBox(height: 3),
-          if (isIP)
+          if (isIP && !narrow)
             _badgeDot('In Progress', kPrimaryLight, kPrimaryDark, kPrimary)
           else if (isSkipped)
             Row(mainAxisSize: MainAxisSize.min, children: [
@@ -473,9 +491,15 @@ extension _OverviewSidebarView on _QueueHomePageState {
           else if (p.gender != null)
             Text(p.gender!, style: const TextStyle(fontSize: 11, color: kTextSecondary)),
         ])),
-        const SizedBox(width: 10),
-        // action buttons
-        Row(mainAxisSize: MainAxisSize.min, children: [
+        SizedBox(width: narrow ? 8 : 10),
+        _slotActions(p, isIP, isSkipped, isBooked, isReceptionist),
+      ]);
+      }),
+    );
+  }
+
+  Widget _slotActions(AppointmentList p, bool isIP, bool isSkipped, bool isBooked, bool isReceptionist) {
+    return Row(mainAxisSize: MainAxisSize.min, children: [
           if (isSkipped && !isReceptionist)
             GestureDetector(
               onTap: () => _startSession(p),
@@ -531,9 +555,7 @@ extension _OverviewSidebarView on _QueueHomePageState {
           else
             const Text('Waiting',
                 style: TextStyle(fontSize: 12, color: kTextMuted, fontWeight: FontWeight.w500)),
-        ]),
-      ]),
-    );
+    ]);
   }
 
   // Gradient pill switch — ON (accepting bookings) = teal→blue gradient with

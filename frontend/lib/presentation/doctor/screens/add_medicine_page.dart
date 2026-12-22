@@ -25,7 +25,10 @@ const kSuccess  = Color(0xFF68D391);
 //  ADD MEDICINE PAGE
 // ════════════════════════════════════════════════════════════════════
 class AddMedicinePage extends ConsumerStatefulWidget {
-  const AddMedicinePage({super.key, this.onSaved});
+  const AddMedicinePage({super.key, this.onSaved, this.medicine});
+
+  // When set, the page edits this medicine instead of adding a new one.
+  final Medicine? medicine;
 
   // Optional: called with the newly saved Medicine right after a
   // successful save, so callers (e.g. a dialog) can react without
@@ -61,6 +64,15 @@ class _AddMedicinePageState extends ConsumerState<AddMedicinePage>
       begin: const Offset(0, 0.05), end: Offset.zero,
     ).animate(CurvedAnimation(parent: _animCtrl, curve: Curves.easeOutCubic));
     _animCtrl.forward();
+
+    final edit = widget.medicine;
+    if (edit != null) {
+      _nameCtrl.text       = edit.medicineName ?? '';
+      _brandCtrl.text      = edit.brandName ?? '';
+      _strengthCtrl.text   = edit.strength ?? '';
+      _componentsCtrl.text = edit.components ?? '';
+      _selectedType = Medicine(medTypeId: edit.medTypeId, medTypeName: edit.medTypeName);
+    }
 
     Future.microtask(
         () => ref.read(doctorLoginViewModelProvider.notifier).fetchMedicineTypes());
@@ -104,7 +116,9 @@ class _AddMedicinePageState extends ConsumerState<AddMedicinePage>
       return;
     }
 
+    final editing = widget.medicine;
     final medicine = Medicine(
+      medicineId:   editing?.medicineId,
       medicineName: _nameCtrl.text.trim(),
       medTypeId:    _selectedType!.medTypeId,
       medTypeName:  _selectedType!.medTypeName,
@@ -114,10 +128,15 @@ class _AddMedicinePageState extends ConsumerState<AddMedicinePage>
       components:   _optional(_componentsCtrl),
     );
 
-    final response = await ref
-        .read(doctorLoginViewModelProvider.notifier)
-        .addMedicine(medicine);
+    final response = editing != null
+        ? await notifier.updateMedicine(medicine)
+        : await notifier.addMedicine(medicine);
 
+    if (response['success'] == 1 && editing != null) {
+      widget.onSaved?.call(medicine);
+      if (mounted) Navigator.pop(context, true);
+      return;
+    }
     if (response['success'] == 1) {
       _formKey.currentState?.reset();
       _nameCtrl.clear();
@@ -204,7 +223,7 @@ class _AddMedicinePageState extends ConsumerState<AddMedicinePage>
                 size: 15, color: kPrimary),
           ),
         ),
-        title: const Text('Add Medicine',
+        title: Text(widget.medicine != null ? 'Edit Medicine' : 'Add Medicine',
             style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w800,
@@ -300,17 +319,17 @@ class _AddMedicinePageState extends ConsumerState<AddMedicinePage>
                 color: Colors.white, size: 22),
           ),
           const SizedBox(width: 12),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('New Medicine',
+                Text(widget.medicine != null ? 'Edit Medicine' : 'New Medicine',
                     style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
                         color: Colors.white)),
                 SizedBox(height: 2),
-                Text('Add to your medicine library',
+                Text(widget.medicine != null ? 'Change the details below' : 'Add to your medicine library',
                     style: TextStyle(
                         fontSize: 11,
                         color: Colors.white70,
@@ -324,7 +343,7 @@ class _AddMedicinePageState extends ConsumerState<AddMedicinePage>
               color: Colors.white.withValues(alpha: 0.18),
               borderRadius: BorderRadius.circular(20),
             ),
-            child: const Text('NEW',
+            child: Text(widget.medicine != null ? 'EDIT' : 'NEW',
                 style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
@@ -708,13 +727,13 @@ class _AddMedicinePageState extends ConsumerState<AddMedicinePage>
                     width: 20, height: 20,
                     child: CircularProgressIndicator(
                         strokeWidth: 2.5, color: Colors.white))
-                : const Row(
+                : Row(
                     key: ValueKey('label'),
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.save_rounded, color: Colors.white, size: 17),
-                      SizedBox(width: 7),
-                      Text('Save Medicine',
+                      const Icon(Icons.save_rounded, color: Colors.white, size: 17),
+                      const SizedBox(width: 7),
+                      Text(widget.medicine != null ? 'Update Medicine' : 'Save Medicine',
                           style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w600,

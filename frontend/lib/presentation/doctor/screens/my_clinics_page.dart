@@ -483,8 +483,12 @@ class _AddClinicPageState extends ConsumerState<AddClinicPage> {
     }
   }
 
-  void _previewClinicPhoto(int index) {
-    final photo = _clinicImages[index];
+  void _previewNetworkPhoto(String url) => _showPreview(Image.network(url, fit: BoxFit.contain));
+
+  void _previewClinicPhoto(int index) =>
+      _showPreview(Image.file(_clinicImages[index], fit: BoxFit.contain));
+
+  void _showPreview(Widget image) {
     showDialog(
       context: context,
       builder: (_) => Dialog(
@@ -492,7 +496,7 @@ class _AddClinicPageState extends ConsumerState<AddClinicPage> {
         insetPadding: const EdgeInsets.all(12),
         child: Stack(children: [
           InteractiveViewer(
-            child: Center(child: Image.file(photo, fit: BoxFit.contain)),
+            child: Center(child: image),
           ),
           Positioned(
             top: 8,
@@ -810,7 +814,7 @@ class _AddClinicPageState extends ConsumerState<AddClinicPage> {
             // ── Clinic Photos ─────────────────────────────────────
             _ClinicPhotoGrid(
               networkImages: _networkImages
-                  .map((u) => ref.read(authImageUrlProvider)(u) ?? u)
+                  .map((u) => ref.watch(authImageUrlProvider)(u) ?? u)
                   .toList(),
               photos: _clinicImages,
               onAdd: _pickImages,
@@ -821,6 +825,7 @@ class _AddClinicPageState extends ConsumerState<AddClinicPage> {
               }),
               onRemove: (i) => setState(() => _clinicImages.removeAt(i)),
               onPreview: _previewClinicPhoto,
+              onPreviewNetwork: _previewNetworkPhoto,
             ),
             const SizedBox(height: 16),
 
@@ -1050,8 +1055,10 @@ class _ClinicPhotoGrid extends StatelessWidget {
   final ValueChanged<int> onRemoveNetwork;
   final ValueChanged<int> onRemove;
   final ValueChanged<int> onPreview;
+  final ValueChanged<String> onPreviewNetwork;
 
   const _ClinicPhotoGrid({
+    required this.onPreviewNetwork,
     this.networkImages = const [],
     required this.photos,
     required this.onAdd,
@@ -1114,6 +1121,7 @@ class _ClinicPhotoGrid extends StatelessWidget {
               ...List.generate(networkImages.length, (i) => _NetworkThumb(
                 url: networkImages[i],
                 onRemove: () => onRemoveNetwork(i),
+                onTap: () => onPreviewNetwork(networkImages[i]),
               )),
               // Newly picked local photos
               ...List.generate(photos.length, (i) => _PhotoThumb(
@@ -1152,21 +1160,28 @@ class _ClinicPhotoGrid extends StatelessWidget {
 class _NetworkThumb extends StatelessWidget {
   final String url;
   final VoidCallback onRemove;
-  const _NetworkThumb({required this.url, required this.onRemove});
+  final VoidCallback onTap;
+  const _NetworkThumb({required this.url, required this.onRemove, required this.onTap});
 
   @override
   Widget build(BuildContext context) => SizedBox(
     width: 86, height: 86,
     child: Stack(children: [
-      ClipRRect(
+      GestureDetector(
+        onTap: onTap,
+        child: ClipRRect(
         borderRadius: BorderRadius.circular(14),
         child: Image.network(
           url, width: 86, height: 86, fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => Container(
+          errorBuilder: (_, err, ___) {
+            debugPrint('Clinic thumb failed: $url -> $err'); // shows HTTP status (401/404)
+            return Container(
             width: 86, height: 86,
             decoration: BoxDecoration(color: _kBorder, borderRadius: BorderRadius.circular(14)),
             child: const Icon(Icons.broken_image_rounded, color: _kTextSecondary, size: 28),
-          ),
+            );
+          },
+        ),
         ),
       ),
       Positioned(

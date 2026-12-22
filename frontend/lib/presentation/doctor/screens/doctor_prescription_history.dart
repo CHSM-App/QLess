@@ -1,14 +1,20 @@
+import 'package:qless/core/clinical_notes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qless/core/network/token_provider.dart';
+import 'package:qless/presentation/doctor/widgets/dental_visit_table.dart';
 import 'package:qless/domain/models/appointment_list.dart';
 import 'package:qless/presentation/doctor/providers/doctor_usecase_provider.dart';
 import 'package:qless/presentation/doctor/providers/doctor_view_model_provider.dart';
 import 'package:qless/presentation/doctor/screens/doctor_precriptionentry_screen.dart' show PatientVisitHistoryList;
 import 'package:qless/presentation/patient/screens/patient_prescription_list.dart';
 import 'package:qless/presentation/patient/screens/print_prescription_screen.dart';
+import 'package:qless/presentation/doctor/widgets/patient_photos_section.dart';
+import 'package:qless/presentation/doctor/widgets/payment_section.dart';
 import 'package:qless/presentation/shared/widgets/skeleton.dart';
 import 'package:qless/core/feature_flags.dart';
+import 'package:qless/presentation/doctor/screens/consent_form_card.dart';
+import 'package:qless/presentation/doctor/screens/consent_form_screen.dart';
 import 'package:qless/presentation/shared/reports/report_screens.dart';
 
 // ════════════════════════════════════════════════════════════════════
@@ -129,6 +135,52 @@ class _DoctorPrescriptionDetailScreenState
   // Visits for up/down navigation: passed by the caller, or (when null)
   // loaded here = this patient's completed visits, newest first.
   late List<({int appointmentId, int? queueNumber})>? _visits = widget.visits;
+
+  // Dentist's visit table; stays empty (and hidden) for other doctors' patients.
+  List<Map<String, dynamic>> _dentalRows = [];
+
+  Future<void> _loadDentalRows(int userType) async {
+    try {
+      final rows = await loadPatientVisits(ref,
+          doctorId: ref.read(doctorLoginViewModelProvider).doctorId ?? 0, patientId: widget.patientId, userType: userType);
+      if (mounted) setState(() => _dentalRows = rows);
+    } catch (_) {}
+  }
+
+  /// The history as of the opened visit: this visit and the ones before it (newest first).
+  /// Opening visit 2 of 4 shows 1 and 2, visit 3 shows 1, 2 and 3.
+  List<Map<String, dynamic>> _visitsUpTo(PatientPrescription rx) {
+    final id = int.tryParse('${rx.prescriptionId}');
+    final rows = id == null
+        ? _dentalRows
+        : [for (final v in _dentalRows) if ((int.tryParse('${v['prescription_id']}') ?? 0) <= id) v];
+    // The visit list did not load (offline, or the server has no patientVisits yet): at least show this visit.
+    if (rows.isEmpty && splitClinicalNotes(rx.clinicalNotes ?? '').isDental) {
+      return [
+        {
+          'prescription_id': rx.prescriptionId,
+          'prescription_date': rx.prescriptionDate.toIso8601String(),
+          'clinical_notes': rx.clinicalNotes,
+          'follow_up_date': rx.followUpDate?.toIso8601String(),
+          'amount': null,
+        },
+      ];
+    }
+    return rows;
+  }
+
+  /// Tapping a row of the visit table opens that visit's full prescription.
+  void _openVisit(Map<String, dynamic> v) {
+    final id = (v['appointment_id'] as num?)?.toInt();
+    if (id == null || id == _appointmentId) return; // already showing it
+    Navigator.push(context, MaterialPageRoute(builder: (_) => DoctorPrescriptionDetailScreen(
+      appointmentId: id,
+      patientId:     widget.patientId,
+      patientName:   widget.patientName,
+      patientAge:    widget.patientAge,
+      patientGender: widget.patientGender,
+    )));
+  }
 
   bool get _hasNav => (_visits?.length ?? 0) > 1;
   bool get _canGoUp => _hasNav && _index > 0;
@@ -269,6 +321,7 @@ class _DoctorPrescriptionDetailScreenState
           );
           _loading = false;
         });
+        if (_dentalRows.isEmpty) _loadDentalRows(_rx!.userType == 2 ? 2 : 1);
       } else {
         setState(() { _error = rxState.error ?? 'No prescription data found'; _loading = false; });
       }
@@ -446,6 +499,7 @@ Widget _buildHeader() => Container(
   MaterialPageRoute(
     builder: (_) => PatientPrescriptionPdfScreen(
       prescription: _rx!,
+      appointmentId: _appointmentId,
     ),
   ),
 ),
@@ -592,17 +646,26 @@ Widget _buildHeader() => Container(
         _patientBanner(rx),
         _gap(10),
         _appointmentCard(rx),
-        if (_hasClinical(rx)) ...[_gap(10), _clinicalCard(rx)],
+        _gap(10),
+        if (_hasClinical(rx)) ...[_clinicalCard(rx), _gap(10)],
+        DentalVisitTable(rows: _visitsUpTo(rx), initiallyOpen: true, onOpen: _openVisit), // visit details, after the case sheet
         _gap(10),
         _medicinesCard(rx),
+        _gap(10),
+        PaymentSummary(key: ValueKey(_appointmentId), appointmentId: _appointmentId,
+            total: noteField(rx.clinicalNotes, 'Total amount'), onSaved: () => _loadDentalRows(rx.userType == 2 ? 2 : 1)),
         if (rx.followUpDate != null) ...[_gap(10), _followUpCard(rx.followUpDate!)],
         if (kAiReportsEnabled) ...[_gap(10), _reportsTile(rx)],
+        _gap(10),
+        _consentCard(rx),
         if (rx.investigation?.isNotEmpty == true) ...[
           _gap(10),
           _sectionHeader('Investigation'),
           _gap(8),
           _adviceCard(rx.investigation!),
         ],
+        _gap(10),
+        PatientPhotosGallery(key: ValueKey(_appointmentId), patientId: widget.patientId, asOf: rx.prescriptionDate),
         if (rx.advice?.isNotEmpty == true) ...[
           _gap(10),
           _sectionHeader('Advice'),
@@ -632,15 +695,21 @@ Widget _buildHeader() => Container(
               _patientBanner(rx),
               _gap(10),
               _appointmentCard(rx),
-              if (_hasClinical(rx)) ...[_gap(10), _clinicalCard(rx)],
+              _gap(10),
+              if (_hasClinical(rx)) ...[_clinicalCard(rx), _gap(10)],
+              DentalVisitTable(rows: _visitsUpTo(rx), initiallyOpen: true, onOpen: _openVisit), // visit details, after the case sheet
               if (rx.followUpDate != null) ...[_gap(10), _followUpCard(rx.followUpDate!)],
               if (kAiReportsEnabled) ...[_gap(10), _reportsTile(rx)],
+        _gap(10),
+        _consentCard(rx),
               if (rx.investigation?.isNotEmpty == true) ...[
                 _gap(10),
                 _sectionHeader('Investigation'),
                 _gap(8),
                 _adviceCard(rx.investigation!),
               ],
+              _gap(10),
+              PatientPhotosGallery(key: ValueKey(_appointmentId), patientId: widget.patientId, asOf: rx.prescriptionDate),
               if (rx.advice?.isNotEmpty == true) ...[
                 _gap(10),
                 _sectionHeader('Advice'),
@@ -657,6 +726,9 @@ Widget _buildHeader() => Container(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 30),
           children: [
             _medicinesCard(rx),
+            _gap(10),
+            PaymentSummary(key: ValueKey(_appointmentId), appointmentId: _appointmentId,
+            total: noteField(rx.clinicalNotes, 'Total amount'), onSaved: () => _loadDentalRows(rx.userType == 2 ? 2 : 1)),
           ],
         ),
       ),
@@ -730,25 +802,48 @@ Widget _buildHeader() => Container(
   );
 
   // ── Symptoms / Diagnosis card ─────────────────────────────────────
-  Widget _clinicalCard(PatientPrescription rx) => Column(
+  Widget _clinicalCard(PatientPrescription rx) {
+    // Dentist's patient: "Chief complaint" + case sheet. Read from this visit's own notes, so it
+    // does not depend on the visit list loading.
+    final dental = splitClinicalNotes(rx.clinicalNotes ?? '').isDental || hasDentalVisits(_dentalRows);
+    return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      _sectionHeader('Symptoms & Diagnosis'),
+      _sectionHeader(dental ? 'Chief complaint & Case sheet' : 'Symptoms & Diagnosis'),
       const SizedBox(height: 8),
       _card(child: Column(children: [
         if (rx.symptoms?.isNotEmpty == true) ...[
-          _infoRow('Symptoms', rx.symptoms!),
+          _infoRow(dental ? 'Chief complaint' : 'Symptoms', rx.symptoms!),
           if (rx.diagnosis?.isNotEmpty == true || rx.clinicalNotes?.isNotEmpty == true) _divider(),
         ],
         if (rx.diagnosis?.isNotEmpty == true) ...[
           _infoRow('Diagnosis', rx.diagnosis!),
           if (rx.clinicalNotes?.isNotEmpty == true) _divider(),
         ],
-        if (rx.clinicalNotes?.isNotEmpty == true)
+        if (rx.clinicalNotes?.isNotEmpty == true && !dental)
           _infoRow('Clinical Notes', rx.clinicalNotes!),
+        if (dental) ..._dentalVisitRows(rx),
       ])),
     ],
-  );
+    );
+  }
+
+  /// Dentist: only the case sheet here, one labelled row each. The visit's work, tooth, length,
+  /// amount and paid are in the Visit details table, not repeated in this card.
+  static const _caseSheetLabels = {'Medical history', 'Dental history', 'Findings', 'Treatment plan'};
+
+  List<Widget> _dentalVisitRows(PatientPrescription rx) {
+    final out = <Widget>[];
+    for (final l in (rx.clinicalNotes ?? '').split('\n')) {
+      final i = l.indexOf(':');
+      if (i < 1) continue;
+      final label = l.substring(0, i).trim();
+      final value = l.substring(i + 1).trim();
+      if (value.isEmpty || !_caseSheetLabels.contains(label)) continue;
+      out..add(_divider())..add(_infoRow(label, value));
+    }
+    return out;
+  }
 
   // ── Follow-up card ────────────────────────────────────────────────
   Widget _followUpCard(DateTime date) => Container(
@@ -1003,6 +1098,39 @@ Widget _buildHeader() => Container(
   );
 
   Widget _divider() => const Divider(height: 1, color: kBorder);
+
+  // Consent for this visit: print/share the form, then upload the signed paper.
+  Widget _consentCard(PatientPrescription rx) {
+    final me = ref.watch(doctorLoginViewModelProvider);
+    final doctor = me.phoneCheckResult.valueOrNull;
+    final visit = _appointmentId;
+    // the dentist's notes are "Label: value" lines; the amount stays off the consent
+    final notes = splitClinicalNotes(rx.clinicalNotes ?? '');
+    final sheet = {for (final (l, v) in notes.caseSheet) l: v};
+    return ConsentFormCard(
+      key: ValueKey('consent$visit'),
+      appointmentId: visit,
+      openForm: () => ConsentFormScreen(
+        doctorId: me.doctorId ?? 0,
+        specialization: doctor == null || doctor.isEmpty ? null : doctor.first.specialization,
+        patientName: widget.patientName,
+        patientAge: widget.patientAge,
+        patientGender: widget.patientGender,
+        visitId: '${widget.patientId}_$visit',
+        appointmentId: visit,
+        caseInfo: {
+          'Symptoms': rx.symptoms ?? '',
+          'Diagnosis': rx.diagnosis ?? '',
+          'Medical history': sheet['Medical history'] ?? '',
+          'Findings': sheet['Findings'] ?? '',
+          'Tests': rx.investigation ?? '',
+          'Treatment': [sheet['Treatment plan'] ?? '', notes.visitValue('Work details'), notes.other].where((s) => s.isNotEmpty).join(', '),
+          'Tooth no': notes.visitValue('Tooth no'),
+          'Working length': notes.visitValue('Working length'),
+        },
+      ),
+    );
+  }
 
   // Reports attached to this prescription (AI summaries); key = prescription so
   // up/down visit navigation reloads it.

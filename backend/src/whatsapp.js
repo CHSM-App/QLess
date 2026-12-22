@@ -57,7 +57,7 @@ async function deliverOtp(mobile10, code, usedFor) {
     OtpCode: code,
     ApiToken: process.env.WHATSAPP_API_TOKEN,
     TemplateId: 463,
-  });
+  }, { timeout: 15000 }); // fail fast: the app gives up after 30s and the OTP rate limit is 3 per 15 min
   if (!data || data.IsSuccess !== true) {
     log.error('send-otp: WhatsApp provider refused: ' + JSON.stringify(data).slice(0, 500));
     throw new Error('Failed to send OTP via WhatsApp');

@@ -812,18 +812,94 @@ router.post('/appointment/cancelByDoctor', async (req, res) => {
   }
 });
 
+// DOCTOR / RECEPTIONIST EDITS A BOOKED SLOT APPOINTMENT (patient phoned in).
+// Same row is moved to the new date/time, so the old slot frees up by itself;
+// the SQL rejects an already-booked target ("Slot already booked").
+router.post('/appointment/reschedule', async (req, res) => {
+  const { appointment_id, doctor_id, appointment_date, start_time, symptoms } = req.body;
+
+  if (!appointment_id || !doctor_id || !appointment_date || !start_time) {
+    return res.status(400).json({
+      success: false,
+      message: 'appointment_id, doctor_id, appointment_date and start_time required'
+    });
+  }
+
+  try {
+    const result = await db.request()
+      .input('operation', 'RESCHEDULE_APPOINTMENT')
+      .input('appointment_id', appointment_id)
+      .input('appointment_date', appointment_date)
+      .input('start_time', start_time)
+      .input('symptoms', symptoms ?? null)
+      .run(appointmentsSql);
+
+    const row = result.recordset?.[0] || {};
+    if (row.success !== 1) {
+      return res.json({ success: false, message: row.message || 'Reschedule failed' });
+    }
+
+    emitQueueUpdate(req, 'rescheduled', doctor_id);
+
+    // Tell the patient the new time. Best effort: the edit already succeeded.
+    try {
+      const ctx = await db.request()
+        .input('appointment_id', appointment_id)
+        .query(`
+          SELECT ${OWNER_COLS}, d.name AS doctor_name
+          FROM appointments a
+          ${OWNER_JOINS}
+          LEFT JOIN doctor_login d ON d.doctor_id = a.doctor_id
+          WHERE a.appointment_id = @appointment_id
+        `);
+      const c = ctx.recordset?.[0];
+      if (c?.patient_id) {
+        const title = 'Appointment Rescheduled';
+        const body = `Dr. ${c.doctor_name || 'your doctor'} rescheduled your appointment to ` +
+          `${formatApptDate(appointment_date)} at ${formatApptTime(start_time)}.`;
+        await insertNotification(c.patient_id, title, body, 'appointment', appointment_id);
+        if (c.owner_token && c.owner_token.trim() !== '') {
+          await admin.messaging().send({
+            token: c.owner_token,
+            notification: { title, body },
+            data: { type: 'appointment', appointment_id: String(appointment_id) },
+          }).catch(err => log.error('FCM err (staff reschedule): ' + err.message));
+        }
+      }
+    } catch (e) {
+      log.error('staff reschedule notify failed: ' + e.message);
+    }
+
+    return res.json({ success: true, message: row.message || 'Appointment rescheduled successfully' });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: 'Error while rescheduling appointment',
+      error: error.message
+    });
+  }
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // WALK-IN PATIENT BOOK (Receptionist)
 // Finds or creates a patient by mobile, then books the appointment.
 // ─────────────────────────────────────────────────────────────────────────────
 router.post('/walkInBook', async (req, res) => {
-  let { name, mobile_no, doctor_id, clinic_id, appointment_date, start_time, slot_id, user_type, symptoms, gender_id, family_id, patient_id: existingPatientId } = req.body;
+  let { name, mobile_no, doctor_id, clinic_id, appointment_date, start_time, slot_id, user_type, symptoms, gender_id, family_id, patient_id: existingPatientId, dob, address } = req.body;
 
   if (!name || !mobile_no || !doctor_id || !appointment_date) {
     return res.status(400).json({ success: false, message: 'name, mobile_no, doctor_id, appointment_date required' });
   }
   if (String(name).trim().length > 100) {
     return res.status(400).json({ success: false, message: 'Name can be at most 100 characters.' });
+  }
+  // Optional, only used when a brand-new patient profile is created below.
+  address = address ? String(address).trim() : null;
+  if (address && address.length > 100) {
+    return res.status(400).json({ success: false, message: 'Address can be at most 100 characters.' });
+  }
+  if (dob && !(/^\d{4}-\d{2}-\d{2}$/.test(dob) && new Date(dob) <= new Date())) {
+    return res.status(400).json({ success: false, message: 'dob must be a past date as YYYY-MM-DD.' });
   }
 
   try {
@@ -926,9 +1002,9 @@ router.post('/walkInBook', async (req, res) => {
         .input('name', String(name).trim())
         .input('mobile_no', mobile_no)
         .input('email', null)
-        .input('Address', null)
+        .input('Address', address || null)
         .input('gender_id', gender_id ? parseInt(gender_id) : null)
-        .input('DOB', null)
+        .input('DOB', dob || null)
         .input('blood_group_id', null)
         .input('weight', null)
         .run(patientsSql);

@@ -4,7 +4,7 @@ const fsp = require('fs').promises; // FileHandle API — fs-extra's fs.open ret
 const multer = require('multer');
 
 const TEMP_DIR = path.join(require('../uploads'), 'temp');
-const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB per file
+const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB per file (phone cameras exceed 5 MB)
 
 // Mime allowlist. SVG is intentionally excluded — it's XML and can carry
 // inline <script>, which becomes XSS the moment it's served same-origin.
@@ -113,7 +113,7 @@ function uploadHandler(multerMiddleware) {
       if (err.code === 'LIMIT_FILE_SIZE') {
         return res.status(413).json({
           success: false,
-          error: 'File too large. Max 5 MB per file (10 MB for reports).',
+          error: 'File too large. Max 10 MB per file.',
         });
       }
       if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') {

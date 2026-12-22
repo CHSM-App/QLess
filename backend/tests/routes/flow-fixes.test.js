@@ -48,7 +48,7 @@ describe('patient cancel / reschedule report the real outcome', () => {
   test('reschedule SQL takes doctor from the appointment, only booked, moves slot_id', () => {
     const text = appointmentsSql.ops.RESCHEDULE_APPOINTMENT;
     expect(text).toMatch(/@doctor_id = doctor_id/);
-    expect(text).toMatch(/ISNULL\(@old_status, ''\) <> 'booked'/);
+    expect(text).toMatch(/NOT IN \('booked', 'reschedule', 'skipped'\)/);
     expect(text).toMatch(/slot_id = @slot_id/);
   });
 });
@@ -107,6 +107,19 @@ describe('leave is per clinic', () => {
     await request(app).post('/patient/insert/appointment/book').set(patient())
       .send({ doctor_id: 1, patient_id: 9, appointment_date: '2026-12-20', slot_id: 4, clinic_id: 'CL001' });
     expect(mockDb.callsTo('sp_doctor_leave', 'IS_BLOCKED')[0].inputs.clinic_id).toBe('CL001');
+  });
+
+  test('booking into an already started queue notifies the late booker', async () => {
+    mockDb.respond = (c) => {
+      if (c.inputs.operation === 'IS_BLOCKED') return [{ blocked: 0 }];
+      if (op('BOOK')(c)) return [{ success: 1, message: 'ok' }];
+      return [{ queue_status: 1, token: 'tok', doctor_name: 'X' }];
+    };
+    const res = await request(app).post('/patient/insert/appointment/book').set(patient())
+      .send({ doctor_id: 1, patient_id: 9, appointment_date: '2026-12-20', slot_id: 4, user_type: 1 });
+    expect(res.body.success).toBe(true);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(mockDb.callsTo('LEFT JOIN family_members fm').length).toBe(1);
   });
 });
 

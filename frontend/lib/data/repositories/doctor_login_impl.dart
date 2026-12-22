@@ -89,6 +89,7 @@ class DoctorLoginImpl implements DoctorLoginRepository {
         await TokenStorage.saveValue('role_id', response[0].roleId.toString());
       }
       await TokenStorage.saveValue('clinic_name', response[0].clinicName.toString());
+      await TokenStorage.saveValue('clinic_address', response[0].clinicAddress ?? '');
       await TokenStorage.saveValue('token', response[0].Token.toString());
       final clinicId = response[0].clinicId;
       if (clinicId != null &&
@@ -103,6 +104,11 @@ class DoctorLoginImpl implements DoctorLoginRepository {
   @override
   Future<dynamic> addMedicine(Medicine mediciene) {
     return apiService.addMedicine(mediciene);
+  }
+
+  @override
+  Future<dynamic> updateMedicine(Medicine medicine) {
+    return apiService.updateMedicine(medicine.doctorId ?? 0, medicine.medicineId ?? 0, medicine);
   }
 
   @override

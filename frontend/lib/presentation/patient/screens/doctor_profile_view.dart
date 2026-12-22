@@ -413,7 +413,7 @@ class _DoctorProfileScreenState extends ConsumerState<DoctorProfileScreen> {
     // /uploads is JWT-gated — sign each URL with ?token= so the thumbnails
     // and the full-screen preview both authenticate.
     final images =
-        rawImages.map((u) => ref.read(authImageUrlProvider)(u) ?? u).toList();
+        rawImages.map((u) => ref.watch(authImageUrlProvider)(u) ?? u).toList();
     return SizedBox(
       height: 150,
       child: ListView.separated(

@@ -198,6 +198,13 @@ class _DoctorMedicinePageState extends ConsumerState<DoctorMedicinePage> {
     _refresh(force: true);
   }
 
+  Future<void> _goToEdit(Medicine medicine) async {
+    await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => AddMedicinePage(medicine: medicine)),
+    );
+  }
+
   // ── Filter ────────────────────────────────────────────────────────────────
 
   List<Medicine> _filtered(List<Medicine> list) {
@@ -549,6 +556,7 @@ class _DoctorMedicinePageState extends ConsumerState<DoctorMedicinePage> {
         medicine: medicines[i],
         showDelete: showDelete,
         onDelete: () => _confirmDelete(medicines[i]),
+        onEdit: () => _goToEdit(medicines[i]),
       ),
     );
   }
@@ -569,6 +577,7 @@ class _DoctorMedicinePageState extends ConsumerState<DoctorMedicinePage> {
         medicine: medicines[i],
         showDelete: showDelete,
         onDelete: () => _confirmDelete(medicines[i]),
+        onEdit: () => _goToEdit(medicines[i]),
       ),
     );
   }
@@ -580,8 +589,9 @@ class _DoctorMedicinePageState extends ConsumerState<DoctorMedicinePage> {
 class _MedicineCard extends StatelessWidget {
   final Medicine medicine;
   final VoidCallback onDelete;
+  final VoidCallback onEdit;
   final bool showDelete;
-  const _MedicineCard({required this.medicine, required this.onDelete, this.showDelete = true});
+  const _MedicineCard({required this.medicine, required this.onDelete, required this.onEdit, this.showDelete = true});
 
   @override
   Widget build(BuildContext context) {
@@ -669,6 +679,23 @@ class _MedicineCard extends StatelessWidget {
               ],
             ),
           ),
+
+          // ── Edit button ───────────────────────────────────────────
+          if (showDelete) ...[
+            GestureDetector(
+              onTap: onEdit,
+              child: Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: kPrimaryLight,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: kPrimary.withValues(alpha: 0.15)),
+                ),
+                child: const Icon(Icons.edit_outlined, color: kPrimary, size: 15),
+              ),
+            ),
+            const SizedBox(width: 6),
+          ],
 
           // ── Delete button ─────────────────────────────────────────
           if (showDelete)

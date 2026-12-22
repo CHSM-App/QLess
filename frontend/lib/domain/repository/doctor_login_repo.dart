@@ -22,6 +22,8 @@ abstract class DoctorLoginRepository {
 
    Future<dynamic> addMedicine(Medicine medicine);
 
+   Future<dynamic> updateMedicine(Medicine medicine);
+
     Future<List<Medicine>> fetchMedicineTypes();
 
     Future<List<Medicine>> fetchAllMedicines(int doctId);

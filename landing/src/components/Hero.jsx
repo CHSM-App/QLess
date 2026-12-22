@@ -32,7 +32,9 @@ export default function Hero() {
 
             <div className="flex flex-col sm:flex-row gap-4 mb-10">
               <a
-                href="#download"
+                href="https://play.google.com/store/apps/details?id=com.vengurlatech.qless"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="flex items-center justify-center gap-3 bg-white text-gray-900 font-bold px-6 py-4 rounded-2xl hover:bg-gray-100 transition-all hover:-translate-y-0.5 shadow-xl"
               >
                 <img src="https://upload.wikimedia.org/wikipedia/commons/7/78/Google_Play_Store_badge_EN.svg" alt="Play Store" className="h-6" />

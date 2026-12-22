@@ -256,10 +256,15 @@ class PrescriptionModel {
   @JsonKey(name: 'clinic_id')
   final String? clinicId;
 
+  /// Dentist's "Paid" cell: recorded as a paid cash payment with the prescription (also offline).
+  @JsonKey(name: 'paid_amount')
+  final double? paidAmount;
+
   // List of medicines — sent together in one request
   final List<PrescriptionMedicineModel>? medicines;
 
   const PrescriptionModel({
+    this.paidAmount,
     this.doctorName,
     this.qualification,
     this.experience,

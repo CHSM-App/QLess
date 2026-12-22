@@ -1,5 +1,8 @@
+import 'package:qless/core/clinical_notes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:qless/core/network/dio_provider.dart';
 import 'package:qless/presentation/patient/screens/patient_prescription_list.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -17,21 +20,24 @@ const kGreen = Color(0xFF34A853);
 const kRed = Color(0xFFEA4335);
 const kPageBg = Color(0xFFF8F9FB);
 
-class PatientPrescriptionPdfScreen extends StatefulWidget {
+class PatientPrescriptionPdfScreen extends ConsumerStatefulWidget {
   final PatientPrescription prescription;
+  // Doctor side only: when set, a Paid payment is printed on the PDF.
+  final int? appointmentId;
 
   const PatientPrescriptionPdfScreen({
     super.key,
     required this.prescription,
+    this.appointmentId,
   });
 
   @override
-  State<PatientPrescriptionPdfScreen> createState() =>
+  ConsumerState<PatientPrescriptionPdfScreen> createState() =>
       _PatientPrescriptionPdfScreenState();
 }
 
 class _PatientPrescriptionPdfScreenState
-    extends State<PatientPrescriptionPdfScreen> {
+    extends ConsumerState<PatientPrescriptionPdfScreen> {
   bool _generating = false;
   bool _generated = false;
   double _progress = 0;
@@ -71,7 +77,24 @@ class _PatientPrescriptionPdfScreenState
   final doc = pw.Document();
   final rx = _rx;
 
-  final ttf = await PdfGoogleFonts.robotoRegular();
+  // Payment line only when recorded as Paid; any failure just omits it.
+  String? paymentText;
+  String? paidText; // the bare amount, for a dentist's visit table
+  final apptId = widget.appointmentId;
+  if (apptId != null) {
+    try {
+      final dio = ref.read(dioProvider).value;
+      final r = await dio?.get('doctor/insert/appointmentPayment/$apptId');
+      final p = r?.data['payment'] as Map<String, dynamic>?;
+      if (p != null && p['status'] == 'paid') {
+        final a = p['amount'] as num;
+        paidText = a.toStringAsFixed(a % 1 == 0 ? 0 : 2);
+        paymentText = 'Rs. $paidText - Paid';
+      }
+    } catch (_) {}
+  }
+
+  final ttf =await PdfGoogleFonts.robotoRegular();
   final ttfBold = await PdfGoogleFonts.robotoBold();
   final ttfItalic = await PdfGoogleFonts.robotoItalic();
 
@@ -255,8 +278,56 @@ class _PatientPrescriptionPdfScreenState
         pw.SizedBox(height: 10),
 
         // Clinical Notes
+        // A dentist's notes: the case sheet as labelled rows, this visit's details as a table below.
         if (rx.clinicalNotes?.isNotEmpty == true) ...[
-          labeledRow('Instructions', rx.clinicalNotes!),
+          for (final n in [splitClinicalNotes(rx.clinicalNotes!)]) ...[
+            for (final (label, value) in n.caseSheet) labeledRow(label, value),
+            if (n.other.isNotEmpty) labeledRow('Instructions', n.other),
+            if (n.visit.isNotEmpty) ...[
+              pw.SizedBox(height: 8),
+              pw.Text('Visit details', style: s(bold: true, size: 10)),
+              pw.SizedBox(height: 4),
+              pw.Table(
+                border: pw.TableBorder.all(color: PdfColors.black, width: 0.5),
+                columnWidths: {
+                  0: const pw.FlexColumnWidth(1.6),
+                  1: const pw.FlexColumnWidth(3),
+                  2: const pw.FlexColumnWidth(1.2),
+                  3: const pw.FlexColumnWidth(1.5),
+                  4: const pw.FlexColumnWidth(1.3),
+                  5: const pw.FlexColumnWidth(1.2),
+                  6: const pw.FlexColumnWidth(2),
+                },
+                children: [
+                  pw.TableRow(
+                    decoration: const pw.BoxDecoration(color: PdfColors.grey300),
+                    children: [
+                      for (final h in const ['Date', 'Work details', 'Tooth no', 'Working length', 'Amount', 'Paid', 'Next appt.'])
+                        pw.Padding(
+                          padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+                          child: pw.Text(h, style: s(bold: true, size: 8)),
+                        ),
+                    ],
+                  ),
+                  pw.TableRow(children: [
+                    for (final c in [
+                      _fmtDate(rx.prescriptionDate),
+                      n.visitValue('Work details'),
+                      n.visitValue('Tooth no'),
+                      n.visitValue('Working length'),
+                      n.visitValue('Amount'),
+                      paidText ?? '',
+                      rx.followUpDate == null ? '' : _fmtDateTime(rx.followUpDate!),
+                    ])
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+                        child: pw.Text(c, style: s(size: 8)),
+                      ),
+                  ]),
+                ],
+              ),
+            ],
+          ],
           pw.SizedBox(height: 6),
         ],
 
@@ -284,6 +355,11 @@ class _PatientPrescriptionPdfScreenState
             ].join('  |  '),
           ),
           pw.SizedBox(height: 10),
+        ],
+
+        if (paymentText != null && !(rx.clinicalNotes != null && splitClinicalNotes(rx.clinicalNotes!).isDental)) ...[ // dentist: Paid is in the visit table
+          labeledRow('Payment', paymentText),
+          pw.SizedBox(height: 6),
         ],
 
         // Footer
