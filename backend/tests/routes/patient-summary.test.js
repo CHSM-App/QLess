@@ -40,7 +40,7 @@ test('only the unread visit goes to Claude, without the money line; lines are da
     success: true, visits: 2, left: 4, // mock: 5 granted, 1 used
     summary: '⚠ Diabetes\n- 18 May 26: Cap fitted\n- 10 Feb 26: RCT started\nPending: Check-up',
   });
-  expect(ai.summarizeVisits).toHaveBeenCalledWith([{ ...now, clinical_notes: 'Tooth no: 36' }]);
+  expect(ai.summarizeVisits).toHaveBeenCalledWith([{ id: 2, clinical_notes: 'Tooth no: 36' }]); // no date
   expect(mockDb.callsTo('INSERT INTO dbo.ai_usage')[0].inputs).toMatchObject({ d: 7, f: 'visit_summary', b: 1100 });
   expect(mockDb.callsTo('MERGE dbo.ai_visit_line')).toHaveLength(1);
 });
@@ -51,6 +51,12 @@ test('saved lines are shown without Claude or tokens, even when tokens are finis
   expect(res.body).toEqual({ success: true, visits: 1, left: 0, summary: '- 10 Feb 26: RCT started' });
   expect(ai.summarizeVisits).not.toHaveBeenCalled();
   expect(mockDb.callsTo('INSERT INTO dbo.ai_usage')).toHaveLength(0);
+});
+
+test('long fields go to Claude cut to 300 chars', async () => {
+  mockDb.respond = db([{ ...old, clinical_notes: 'x'.repeat(500) }]);
+  await call();
+  expect(ai.summarizeVisits.mock.calls[0][0][0].clinical_notes).toHaveLength(300);
 });
 
 test('an edited visit is read again', async () => {
