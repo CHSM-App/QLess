@@ -52,3 +52,37 @@ describe('POST /consent/draft uses AI credits', () => {
     expect((await draft()).status).toBe(200);
   });
 });
+
+describe('POST /consent/draft keeps the plain specialty draft', () => {
+  const saved = { title: 'S', title_en: 'S', points: JSON.stringify(['saved point']) };
+  const withSaved = (granted, used, enabled = true) => (call) =>
+    (call.target.includes('FROM dbo.ai_consent_draft') ? [saved] : balance(granted, used, enabled)(call));
+
+  test('first draft is saved for the specialty', async () => {
+    mockDb.respond = balance(5, 1);
+    await request(app).post('/consent/draft').set(doctor()).send({ specialization: 'Dentist', lang: 'en' });
+    expect(mockDb.callsTo('MERGE dbo.ai_consent_draft')).toHaveLength(1);
+  });
+
+  test('saved draft → no Claude, no tokens, even when tokens are finished', async () => {
+    mockDb.respond = withSaved(5, 5);
+    const res = await request(app).post('/consent/draft').set(doctor()).send({ specialization: ' dentist ', lang: 'en' });
+    expect(res.status).toBe(200);
+    expect(res.body.points).toEqual(['saved point']);
+    expect(ai.draftConsent).not.toHaveBeenCalled();
+    expect(mockDb.callsTo('INSERT INTO dbo.ai_usage')).toHaveLength(0);
+  });
+
+  test('AI switched off → 403 even with a saved draft', async () => {
+    mockDb.respond = withSaved(5, 0, false);
+    expect((await request(app).post('/consent/draft').set(doctor()).send({ specialization: 'Dentist', lang: 'en' })).status).toBe(403);
+  });
+
+  test('a draft with instructions or a case is never cached', async () => {
+    mockDb.respond = withSaved(5, 1);
+    await request(app).post('/consent/draft').set(doctor()).send({ specialization: 'Dentist', lang: 'en', instructions: 'mention X-ray' });
+    await request(app).post('/consent/draft').set(doctor()).send({ specialization: 'Dentist', lang: 'en', case: { Diagnosis: 'Caries' } });
+    expect(ai.draftConsent).toHaveBeenCalledTimes(2);
+    expect(mockDb.callsTo('ai_consent_draft')).toHaveLength(0);
+  });
+});

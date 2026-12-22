@@ -4,8 +4,10 @@ const express = require('express');
 const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs-extra');
+const db = require('../db');
 const ai = require('../ai');
 const credits = require('../aiCredits');
+const log = require('../middleware/logger');
 const ownStaff = require('../middleware/ownStaff');
 const { reportUpload, uploadHandler, verifyReportFiles, cleanupFiles } = require('../middleware/upload');
 
@@ -28,13 +30,34 @@ router.post('/draft', async (req, res) => {
   const c = req.body && req.body.case;
   const caseInfo = c && typeof c === 'object' && !Array.isArray(c)
     ? Object.entries(c).slice(0, 8).filter(([k, v]) => typeof v === 'string' && v.trim())
-      .map(([k, v]) => `${String(k).slice(0, 30)}: ${v.trim().slice(0, 400)}`).join('; ') : '';
+      .map(([k, v]) => `${String(k).slice(0, 30)}: ${v.trim().slice(0, 200)}`).join('; ') : '';
   if (typeof specialization !== 'string' || !SPEC.test(specialization)) return res.status(400).json({ error: 'specialization required' });
   if (!ai.enabled()) return res.status(503).json({ error: 'AI is not available right now.' });
+  const l = lang === 'en' ? 'en' : 'mr';
+  // The plain specialty draft is the same for every doctor of that specialty: made once, then served free.
+  const key = !extra && !caseInfo
+    ? crypto.createHash('sha256').update(`${specialization.trim().toLowerCase()}|${l}`).digest('hex') : null;
   try {
-    if (!(await creditGate(req, res))) return;
-    const out = await ai.draftConsent(specialization, lang === 'en' ? 'en' : 'mr', extra, caseInfo);
+    req._aiDoctor = await ownStaff.staffDoctorId(req);
+    const no = await credits.denial(req._aiDoctor);
+    // Finished tokens still allow a saved draft; AI switched off allows nothing.
+    if (key && !(no && no.code !== 'AI_CREDITS_FINISHED')) {
+      const hit = (await db.request().input('k', key)
+        .query('SELECT title, title_en, points FROM dbo.ai_consent_draft WHERE cache_key = @k')
+        .catch((e) => { log.error('ai_consent_draft read failed: ' + e.message); return { recordset: [] }; })).recordset[0];
+      if (hit) return res.json({ points: JSON.parse(hit.points), title: hit.title, title_en: hit.title_en });
+    }
+    if (no) return res.status(no.status).json({ code: no.code, error: no.error });
+    const out = await ai.draftConsent(specialization, l, extra, caseInfo);
     await credits.spend(req._aiDoctor, 'consent_draft', out.usage);
+    if (key) {
+      await db.request().input('k', key).input('t', out.title).input('te', out.titleEn).input('p', JSON.stringify(out.points))
+        .query(`MERGE dbo.ai_consent_draft WITH (HOLDLOCK) AS t
+                USING (SELECT @k AS k) AS s ON t.cache_key = s.k
+                WHEN MATCHED THEN UPDATE SET title = @t, title_en = @te, points = @p, updated_at = GETDATE()
+                WHEN NOT MATCHED THEN INSERT (cache_key, title, title_en, points) VALUES (@k, @t, @te, @p);`)
+        .catch((e) => log.error('ai_consent_draft write failed: ' + e.message));
+    }
     res.json({ points: out.points, title: out.title, title_en: out.titleEn });
   } catch (e) {
     res.status(e.status || 500).json({ error: e.message });

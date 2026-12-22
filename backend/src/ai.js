@@ -144,6 +144,7 @@ async function draftConsent(specialization, lang, instructions = "", caseInfo = 
     msg = await getClient().messages.create({
       model: FORM_MODEL,
       max_tokens: 12000, // a long case in Marathi was cut off at 4000
+      thinking: { type: 'disabled' }, // the wording needs no reasoning; thinking tokens were billed as output
       system: `You draft short patient consent forms for clinics in India. Plain, simple wording a patient understands, written in first person ("I ..."). No legal jargon, no placeholders, no clinic or doctor names. Write "title" and every point in ${language} only, including every A), B), C) risk line, even when the case details are given in another language; only "title_en" is English.`,
       messages: [{ role: 'user', content: consentPrompt(specialization, language, instructions, caseInfo) }],
       output_config: { format: { type: 'json_schema', schema: CONSENT_SCHEMA } },
@@ -222,6 +223,7 @@ For a field, set fill to patient_name, age, sex or date when it is that field, e
     msg = await getClient().messages.create({
       model: FORM_MODEL,
       max_tokens: 12000,
+      thinking: { type: 'disabled' },
       system: 'You convert a photo of a printed form into structured blocks. You copy text exactly and never invent any.',
       messages: [{ role: 'user', content: [...blocks, { type: 'text', text: prompt }] }],
       output_config: { format: { type: 'json_schema', schema: FORM_SCHEMA } },
@@ -241,6 +243,7 @@ For a field, set fill to patient_name, age, sex or date when it is that field, e
 
 
 // Translate a scanned form (blocks from formFromPhoto) into the other language, keeping its structure.
+// ponytail: the model echoes every block field back; send/return only [text, label, options] strings when photo scan is enabled again.
 async function translateForm(blocks, lang) {
   const language = lang === 'en' ? 'English' : 'Marathi (Devanagari script)';
   let msg;
@@ -248,6 +251,7 @@ async function translateForm(blocks, lang) {
     msg = await getClient().messages.create({
       model: FORM_MODEL,
       max_tokens: 12000,
+      thinking: { type: 'disabled' },
       system: 'You translate patient forms for clinics in India. Plain, accurate wording; never add or drop content.',
       messages: [{ role: 'user', content: `Translate the "text", "label" and "options" of every block below into ${language}. Keep every other field (type, fill, bold, align, row) exactly as it is, and return the same number of blocks in the same order. Do not translate names of people or clinics; keep digits, phone numbers and addresses as they are.\n${JSON.stringify(blocks)}` }],
       output_config: { format: { type: 'json_schema', schema: FORM_SCHEMA } },

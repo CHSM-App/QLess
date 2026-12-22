@@ -160,7 +160,10 @@ router.post('/patientSummary/:patient_id', async (req, res) => {
     }
 
     if (unread.length) {
-      const out = await ai.summarizeVisits(unread.map((v) => v.sent));
+      // The model gets less than the hash covers (no date: summaryText adds it; fields cut to 300),
+      // so saved lines stay valid. Long notes were most of the input tokens.
+      const out = await ai.summarizeVisits(unread.map(({ sent: { date, ...v } }) => Object.fromEntries(
+        Object.entries(v).map(([k, x]) => [k, typeof x === 'string' ? x.slice(0, 300) : x]))));
       await credits.spend(doctorId, 'visit_summary', out.usage);
       for (const v of unread) {
         const o = out.lines.find((x) => x.id === v.sent.id);
