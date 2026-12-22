@@ -26,6 +26,7 @@ import 'package:qless/presentation/doctor/screens/doctor_availability_page.dart'
 import 'package:qless/presentation/doctor/screens/doctor_precriptionentry_screen.dart';
 import 'package:qless/presentation/doctor/view_models/appointment_list_viewmodel.dart';
 import 'package:qless/presentation/shared/providers/connectivity_notifier.dart';
+import 'package:qless/presentation/shared/widgets/resize_handle.dart';
 import 'package:qless/presentation/shared/widgets/skeleton.dart';
 import 'package:qless/core/feature_flags.dart';
 import 'package:qless/presentation/shared/reports/report_screens.dart';
@@ -50,6 +51,7 @@ class QueueHomePage extends ConsumerStatefulWidget {
 class _QueueHomePageState extends ConsumerState<QueueHomePage> with WidgetsBindingObserver {
   bool _hasFetched = false;
   bool _showWalkInForm = false;
+  double _walkInWidth = 400; // dragged by the user, remembered on this device
   final Map<int, bool> _patientsExpanded = {};
   late final ProviderSubscription<int?> _doctorIdSub;
   ProviderSubscription<String?>? _clinicIdSub;
@@ -64,6 +66,9 @@ class _QueueHomePageState extends ConsumerState<QueueHomePage> with WidgetsBindi
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    loadPaneSize(_kWalkInWidthPref).then((w) {
+      if (w != null && mounted) setState(() => _walkInWidth = w);
+    });
     _doctorIdSub = ref.listenManual<int?>(
       doctorLoginViewModelProvider.select((s) => s.doctorId),
       (_, next) {
@@ -780,15 +785,33 @@ class _QueueHomePageState extends ConsumerState<QueueHomePage> with WidgetsBindi
         _buildHeader(doctorName),
         Expanded(
           child: isWide
-              ? Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (isFullWide || !_showWalkInForm) _buildOverviewSidebar(),
-                    Expanded(child: bodyStack),
-                    if (isFullWide || _showWalkInForm)
-                      SizedBox(width: 400, child: _buildWalkInFormPane(closable: !isFullWide)),
-                  ],
-                )
+              ? LayoutBuilder(builder: (context, box) {
+                  final showSide = isFullWide || !_showWalkInForm;
+                  // The queue column always keeps at least 420.
+                  final maxW = (box.maxWidth - (showSide ? _kHomeSideWidth : 0) - 420)
+                      .clamp(_kWalkInMinWidth, double.infinity);
+                  final width = _walkInWidth.clamp(_kWalkInMinWidth, maxW);
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (showSide) _buildOverviewSidebar(),
+                      Expanded(child: bodyStack),
+                      if (isFullWide || _showWalkInForm) ...[
+                        ResizeHandle(
+                          onStart: () => _walkInWidth = width,
+                          onDrag: (dx) => setState(() =>
+                              _walkInWidth = (_walkInWidth - dx).clamp(_kWalkInMinWidth, maxW)),
+                          onEnd: () => savePaneSize(_kWalkInWidthPref, _walkInWidth),
+                          onReset: () {
+                            setState(() => _walkInWidth = 400);
+                            savePaneSize(_kWalkInWidthPref, 400);
+                          },
+                        ),
+                        SizedBox(width: width, child: _buildWalkInFormPane(closable: !isFullWide)),
+                      ],
+                    ],
+                  );
+                })
               : bodyStack,
         ),
       ]),
@@ -801,10 +824,7 @@ class _QueueHomePageState extends ConsumerState<QueueHomePage> with WidgetsBindi
 
   Widget _buildWalkInFormPane({required bool closable}) {
     return Container(
-      decoration: const BoxDecoration(
-        color: kPageBg,
-        border: Border(left: BorderSide(color: kBorder)),
-      ),
+      color: kPageBg,
       child: Column(children: [
         Container(
           padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
@@ -819,10 +839,11 @@ class _QueueHomePageState extends ConsumerState<QueueHomePage> with WidgetsBindi
               child: const Icon(Icons.person_add_rounded, size: 16, color: kPrimaryDark),
             ),
             const SizedBox(width: 10),
-            const Text('Add Walk-in Patient',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: kTextPrimary)),
+            const Expanded(
+              child: Text('Add Walk-in Patient', overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: kTextPrimary)),
+            ),
             if (closable) ...[
-              const Spacer(),
               IconButton(
                 onPressed: () => setState(() => _showWalkInForm = false),
                 icon: const Icon(Icons.close_rounded, size: 20, color: kTextSecondary),

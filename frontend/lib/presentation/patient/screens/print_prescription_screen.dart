@@ -88,9 +88,8 @@ class _PatientPrescriptionPdfScreenState
       final p = r?.data['payment'] as Map<String, dynamic>?;
       if (p != null && p['status'] == 'paid') {
         final a = p['amount'] as num;
-        final mode = p['mode'] == 'upi' ? 'UPI' : 'Cash';
         paidText = a.toStringAsFixed(a % 1 == 0 ? 0 : 2);
-        paymentText = 'Rs. $paidText ($mode) - Paid';
+        paymentText = 'Rs. $paidText - Paid';
       }
     } catch (_) {}
   }
@@ -358,7 +357,7 @@ class _PatientPrescriptionPdfScreenState
           pw.SizedBox(height: 10),
         ],
 
-        if (paymentText != null && !(rx.clinicalNotes != null && splitClinicalNotes(rx.clinicalNotes!).visit.isNotEmpty)) ...[ // dentist: Paid is in the visit table
+        if (paymentText != null && !(rx.clinicalNotes != null && splitClinicalNotes(rx.clinicalNotes!).isDental)) ...[ // dentist: Paid is in the visit table
           labeledRow('Payment', paymentText),
           pw.SizedBox(height: 6),
         ],

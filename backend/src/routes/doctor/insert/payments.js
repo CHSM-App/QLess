@@ -1,8 +1,11 @@
 // /doctor/insert — Optional payment record for a visit (amount, mode, status).
 // Nothing is charged here: the doctor / receptionist notes what the patient paid.
 
+const crypto = require('crypto');
 const express = require('express');
 const db = require('../../../db');
+const ai = require('../../../ai');
+const credits = require('../../../aiCredits');
 const log = require('../../../middleware/logger');
 const ownStaff = require('../../../middleware/ownStaff');
 
@@ -79,7 +82,11 @@ router.get('/patientVisits/:patient_id', async (req, res) => {
       .input('user_type', Number(req.query.user_type) === 2 ? 2 : 1)
       .query(`SELECT r.prescription_id, r.appointment_id, r.prescription_date, r.clinical_notes, r.follow_up_date,
                      CONVERT(char(5), r.follow_up_time, 108) AS follow_up_time,
-                     p.amount, p.status AS payment_status
+                     p.amount, p.status AS payment_status, r.symptoms, r.diagnosis,
+                     (SELECT STRING_AGG(CAST(m.medicine_name AS NVARCHAR(MAX)), ', ')
+                        FROM dbo.PrescriptionMedicine pm
+                        JOIN dbo.Medicine_Master m ON m.medicine_id = pm.medicine_id
+                       WHERE pm.prescription_id = r.prescription_id) AS medicines
               FROM dbo.patient_records r
               LEFT JOIN dbo.appointment_payments p ON p.appointment_id = r.appointment_id
               WHERE r.patient_id = @patient_id AND r.doctor_id = @doctor_id
@@ -89,6 +96,97 @@ router.get('/patientVisits/:patient_id', async (req, res) => {
   } catch (err) {
     log.error('patientVisits load failed: ' + err.message);
     return res.status(500).json({ success: false, message: 'Could not load visits' });
+  }
+});
+
+// AI summary of the patient's visits with THIS doctor (all, up to 100). No name or mobile
+// is sent to the model. Costs AI tokens like the other AI features.
+/** Alerts of all visits, one line per visit (newest first), and what the newest visit left pending. */
+function summaryText(rows) {
+  const alerts = new Map();
+  for (const r of rows) for (const a of r.alerts) if (a.trim()) alerts.set(a.trim().toLowerCase(), a.trim());
+  const day = (d) => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC' });
+  return [
+    alerts.size ? `⚠ ${[...alerts.values()].join(', ')}` : '',
+    ...rows.map((r) => `- ${day(r.date)}: ${r.line}`),
+    rows[0].pending ? `Pending: ${rows[0].pending}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+router.post('/patientSummary/:patient_id', async (req, res) => {
+  if (!ai.enabled()) return res.status(503).json({ success: false, message: 'AI is not available right now.' });
+  try {
+    const doctorId = await ownStaff.staffDoctorId(req);
+    if (!doctorId) return res.status(401).json({ success: false, message: 'Session is out of date. Please sign in again.' });
+    const scope = () => db.request()
+      .input('patient_id', Number(req.params.patient_id))
+      .input('doctor_id', doctorId)
+      .input('user_type', Number(req.query.user_type) === 2 ? 2 : 1);
+    const mine = `r.patient_id = @patient_id AND r.doctor_id = @doctor_id AND ISNULL(r.user_type, 1) = @user_type`;
+
+    const r = await scope().query(`SELECT TOP 100 r.prescription_id AS id, CONVERT(char(10), r.prescription_date, 23) AS date,
+                     r.symptoms, r.diagnosis, r.clinical_notes, r.investigation, r.advice,
+                     CONVERT(char(10), r.follow_up_date, 23) AS follow_up,
+                     (SELECT STRING_AGG(CAST(m.medicine_name AS NVARCHAR(MAX)), ', ')
+                        FROM dbo.PrescriptionMedicine pm
+                        JOIN dbo.Medicine_Master m ON m.medicine_id = pm.medicine_id
+                       WHERE pm.prescription_id = r.prescription_id) AS medicines
+              FROM dbo.patient_records r
+              WHERE ${mine}
+              ORDER BY r.prescription_date DESC, r.prescription_id DESC`);
+    if (!r.recordset.length) return res.status(404).json({ success: false, message: 'No past visits to summarise.' });
+
+    // Money lines stay out; empty fields are dropped and long ones capped.
+    const visits = r.recordset.map(({ id, ...v }) => {
+      const sent = { id, ...Object.fromEntries(Object.entries(v)
+        .map(([k, x]) => [k, String(x ?? '').replace(/^Total amount:.*$/gm, '').trim().slice(0, 600)])
+        .filter(([, x]) => x)) };
+      return { sent, hash: crypto.createHash('sha256').update(JSON.stringify(sent)).digest('hex') };
+    });
+
+    // A visit that was read before (and not edited since) costs no tokens again.
+    const saved = await scope()
+      .query(`SELECT l.prescription_id AS id, l.source_hash, l.line, l.alerts, l.pending
+              FROM dbo.ai_visit_line l JOIN dbo.patient_records r ON r.prescription_id = l.prescription_id
+              WHERE ${mine}`)
+      .catch((e) => { log.error('ai_visit_line read failed: ' + e.message); return { recordset: [] }; });
+    const lines = new Map(saved.recordset.map((l) => [l.id, l]));
+    const unread = visits.filter((v) => lines.get(v.sent.id)?.source_hash !== v.hash);
+
+    // Finished tokens still allow reading saved lines; AI switched off allows nothing.
+    const no = await credits.denial(doctorId);
+    if (no && !(no.code === 'AI_CREDITS_FINISHED' && !unread.length)) {
+      return res.status(no.status).json({ success: false, code: no.code, message: no.error });
+    }
+
+    if (unread.length) {
+      const out = await ai.summarizeVisits(unread.map((v) => v.sent));
+      await credits.spend(doctorId, 'visit_summary', out.usage);
+      for (const v of unread) {
+        const o = out.lines.find((x) => x.id === v.sent.id);
+        const row = { id: v.sent.id, line: o.line.trim().slice(0, 500), alerts: JSON.stringify(o.alerts).slice(0, 1000), pending: o.pending.trim().slice(0, 500) };
+        lines.set(row.id, row);
+        await db.request().input('id', row.id).input('h', v.hash).input('line', row.line).input('alerts', row.alerts).input('pending', row.pending)
+          .query(`MERGE dbo.ai_visit_line WITH (HOLDLOCK) AS t
+                  USING (SELECT @id AS id) AS s ON t.prescription_id = s.id
+                  WHEN MATCHED THEN UPDATE SET source_hash = @h, line = @line, alerts = @alerts, pending = @pending, updated_at = GETDATE()
+                  WHEN NOT MATCHED THEN INSERT (prescription_id, source_hash, line, alerts, pending) VALUES (@id, @h, @line, @alerts, @pending);`)
+          .catch((e) => log.error('ai_visit_line write failed: ' + e.message));
+      }
+    }
+
+    const summary = summaryText(visits.map((v) => {
+      const l = lines.get(v.sent.id);
+      let alerts = [];
+      try { alerts = JSON.parse(l.alerts); } catch { /* cut off: no alerts for this visit */ }
+      return { date: v.sent.date, line: l.line, alerts, pending: l.pending };
+    }));
+    // Shown in the app; null = no limit. A failed read must not lose the summary.
+    const left = await credits.balance(doctorId).then((b) => (b.left == null ? null : Math.max(0, b.left)), () => null);
+    return res.json({ success: true, summary, visits: visits.length, left });
+  } catch (err) {
+    log.error('patientSummary failed: ' + err.message);
+    return res.status(err.status || 500).json({ success: false, message: err.status ? err.message : 'Could not make the summary.' });
   }
 });
 

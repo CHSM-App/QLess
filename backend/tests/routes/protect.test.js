@@ -48,7 +48,7 @@ describe('/doctor/insert — clinic staff only', () => {
     .flatMap((l) => Object.keys(l.route.methods).map((m) => [m, '/doctor/insert' + l.route.path.replace(/:\w+\??/g, '1')]));
 
   test('covers every /doctor/insert route', () => {
-    expect(routes).toHaveLength(28); // +1: GET /patientVisits/:patient_id
+    expect(routes).toHaveLength(33); // +4: clinic expenses
   });
 
   test.each(routes)('%s %s → 403 for a patient, no DB call', async (method, url) => {

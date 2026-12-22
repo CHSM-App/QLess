@@ -449,6 +449,7 @@ class OfflineQueueStore {
         'doctor_id':        doctorId,
         'patient_name':     body['name'],
         'mobile':           body['mobile_no'],
+        'symptoms':         body['symptoms'],
         'queue_number':     maxQueueNo + 1,
         'booking_type':     1,
         'status':           'booked',

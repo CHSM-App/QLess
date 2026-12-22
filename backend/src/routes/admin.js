@@ -222,26 +222,24 @@ router.post('/doctors/:id/verify', async (req, res) => {
 	}
 });
 
-// Top up a doctor's AI tokens. { add: n } adds n (negative corrects a mistake);
-// { add: null } removes the limit. The first top-up starts from what is already used.
+// Set how many AI tokens a doctor has left. { balance: n } (0 = none);
+// { balance: null } removes the limit. Stored as what is already used + n.
 router.post('/doctors/:id/ai-tokens', async (req, res) => {
 	const doctorId = parseInt(req.params.id, 10);
 	if (!doctorId) return res.status(400).json({ error: 'Invalid doctor id' });
-	const add = (req.body || {}).add;
-	if (add !== null && !(Number.isInteger(add) && add !== 0 && Math.abs(add) <= 1e9)) {
-		return res.status(400).json({ error: 'add must be a whole non-zero number up to 1000000000, or null' });
+	const balance = (req.body || {}).balance;
+	if (balance !== null && !(Number.isInteger(balance) && balance >= 0 && balance <= 1e9)) {
+		return res.status(400).json({ error: 'balance must be a whole number from 0 to 1000000000, or null' });
 	}
 	try {
-		const result = await db.request().input('id', doctorId).input('a', add).query(`
-			UPDATE d SET ai_tokens = CASE WHEN @a IS NULL THEN NULL
-			         WHEN t.total < 0 THEN 0 ELSE t.total END
+		const result = await db.request().input('id', doctorId).input('b', balance).query(`
+			UPDATE d SET ai_tokens = CASE WHEN @b IS NULL THEN NULL ELSE
+			    (SELECT ISNULL(SUM(billed_tokens), 0) FROM dbo.ai_usage WHERE doctor_id = d.doctor_id) + @b END
 			OUTPUT CAST(inserted.ai_tokens AS float) AS ai_tokens
 			FROM dbo.doctor_login d
-			CROSS APPLY (SELECT ISNULL(d.ai_tokens,
-			    (SELECT ISNULL(SUM(billed_tokens), 0) FROM dbo.ai_usage WHERE doctor_id = d.doctor_id)) + @a AS total) t
 			WHERE d.doctor_id = @id`);
 		if (!result.recordset.length) return res.status(404).json({ error: 'Doctor not found' });
-		log.info(`admin ai-tokens: doctor ${doctorId}, add ${add}`);
+		log.info(`admin ai-tokens: doctor ${doctorId}, balance ${balance}`);
 		res.json({ success: true, tokens: result.recordset[0].ai_tokens });
 	} catch (err) {
 		log.error('admin ai-tokens error: ' + err.message);

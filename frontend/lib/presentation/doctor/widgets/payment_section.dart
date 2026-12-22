@@ -3,15 +3,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qless/core/network/dio_provider.dart';
+import 'package:qless/presentation/doctor/widgets/dental_visit_table.dart' show dueOf;
 
 const _kTeal = Color(0xFF2BB5A0);
 
-/// Optional payment note on the prescription screen: amount, mode, status.
+/// Optional payment note on the prescription screen: amount, status.
 /// Nothing is charged through the app. Left blank, no payment is recorded.
 class PaymentSection extends ConsumerStatefulWidget {
   final int appointmentId;
-  final Map<String, dynamic>? initial; // existing payment, when editing
-  const PaymentSection({super.key, required this.appointmentId, this.initial});
+  final Map<String, dynamic>? initial; // existing payment, when editing (its mode is kept)
+  /// The visit's total. When set, the doctor types only the money received now; it is added to
+  /// what was already paid (no Paid / Pending choice).
+  final double? total;
+  const PaymentSection({super.key, required this.appointmentId, this.initial, this.total});
+
+  double get paidBefore => initial != null && initial!['status'] == 'paid' ? (initial!['amount'] as num).toDouble() : 0;
 
   @override
   ConsumerState<PaymentSection> createState() => PaymentSectionState();
@@ -33,11 +39,13 @@ class PaymentSectionState extends ConsumerState<PaymentSection>
     final p = widget.initial;
     if (p != null) {
       final a = p['amount'] as num;
-      _amountCtrl.text = a.toStringAsFixed(a % 1 == 0 ? 0 : 2);
+      if (widget.total == null) _amountCtrl.text = _rs(a);
       _mode = p['mode'] == 'upi' ? 'upi' : 'cash';
       _status = p['status'] as String?;
     }
   }
+
+  static String _rs(num x) => x.toStringAsFixed(x % 1 == 0 ? 0 : 2);
 
   @override
   void dispose() {
@@ -52,9 +60,13 @@ class PaymentSectionState extends ConsumerState<PaymentSection>
   Future<String?> save() async {
     final text = _amountCtrl.text.trim();
     if (text.isEmpty) return null;
-    final amount = double.tryParse(text);
-    if (amount == null || amount < 0) return 'Enter a valid payment amount.';
-    if (_status == null) return 'Payment not saved: select Paid or Pending.';
+    final typed = double.tryParse(text);
+    if (typed == null) return 'Enter a valid payment amount.';
+    final total = widget.total;
+    final amount = total == null ? typed : widget.paidBefore + typed; // a minus entry corrects a mistake
+    if (amount < 0) return 'Paid cannot go below 0.';
+    if (total != null && typed > 0 && amount > total) return 'Only ₹${_rs(total - widget.paidBefore)} is due.';
+    if (total == null && _status == null) return 'Payment not saved: select Paid or Pending.';
     final dio = ref.read(dioProvider).value;
     if (dio == null) return 'Not connected. Payment was not saved.';
     try {
@@ -62,7 +74,7 @@ class PaymentSectionState extends ConsumerState<PaymentSection>
         'appointment_id': widget.appointmentId,
         'amount': amount,
         'mode': _mode,
-        'status': _status,
+        'status': total == null ? _status : 'paid',
       });
       return r.data['success'] == true ? null : (r.data['message'] ?? 'Payment was not saved.').toString();
     } on DioException catch (e) {
@@ -117,37 +129,25 @@ class PaymentSectionState extends ConsumerState<PaymentSection>
           Text('(optional)', style: TextStyle(fontSize: 11, color: Colors.black54)),
         ]),
         const SizedBox(height: 10),
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(
-            flex: 3,
-            child: TextField(
-              controller: _amountCtrl,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
-              decoration: const InputDecoration(
-                prefixText: '₹ ',
-                labelText: 'Amount',
-                isDense: true,
-                border: OutlineInputBorder(),
-              ),
-            ),
+        if (widget.total != null) ...[
+          Text(
+              'Amount ₹${_rs(widget.total!)}  ·  Paid ₹${_rs(widget.paidBefore)}  ·  '
+              'Due ₹${dueOf('${widget.total}', widget.paidBefore)}',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 12),
+        ],
+        TextField(
+          controller: _amountCtrl,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^-?\d*\.?\d{0,2}'))],
+          decoration: InputDecoration(
+            prefixText: '₹ ',
+            labelText: widget.total == null ? 'Amount' : 'Received now',
+            isDense: true,
+            border: OutlineInputBorder(),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            flex: 2,
-            child: DropdownButtonFormField<String>(
-              initialValue: _mode,
-              isDense: true,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Mode', isDense: true, border: OutlineInputBorder()),
-              items: const [
-                DropdownMenuItem(value: 'cash', child: Text('Cash')),
-                DropdownMenuItem(value: 'upi', child: Text('UPI')),
-              ],
-              onChanged: (v) => setState(() => _mode = v ?? _mode),
-            ),
-          ),
-        ]),
+        ),
+        if (widget.total == null) ...[
         const SizedBox(height: 12),
         Text.rich(TextSpan(style: const TextStyle(fontSize: 12, color: Colors.black54), children: [
           const TextSpan(text: 'Payment status:  '),
@@ -163,6 +163,7 @@ class PaymentSectionState extends ConsumerState<PaymentSection>
           const SizedBox(width: 10),
           Expanded(child: _statusBtn('pending', 'Pending', Icons.schedule, const Color(0xFFF39C12))),
         ]),
+        ],
       ]),
     );
   }
@@ -172,7 +173,11 @@ class PaymentSectionState extends ConsumerState<PaymentSection>
 /// payment was recorded for the visit.
 class PaymentSummary extends ConsumerStatefulWidget {
   final int appointmentId;
-  const PaymentSummary({super.key, required this.appointmentId});
+  /// The visit's total ("Total amount" note). When set, the line shows Amount / Paid / Due and the
+  /// form edits what was paid; blank = only the recorded payment.
+  final String total;
+  final VoidCallback? onSaved;
+  const PaymentSummary({super.key, required this.appointmentId, this.total = '', this.onSaved});
 
   @override
   ConsumerState<PaymentSummary> createState() => _PaymentSummaryState();
@@ -199,7 +204,8 @@ class _PaymentSummaryState extends ConsumerState<PaymentSummary> {
           title: Text(_payment == null ? 'Add payment' : 'Edit payment'),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              PaymentSection(key: _formKey, appointmentId: widget.appointmentId, initial: _payment),
+              PaymentSection(key: _formKey, appointmentId: widget.appointmentId, initial: _payment,
+                  total: double.tryParse(widget.total)),
               if (error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
@@ -226,7 +232,10 @@ class _PaymentSummaryState extends ConsumerState<PaymentSummary> {
         ),
       ),
     );
-    if (saved == true) await _load();
+    if (saved == true) {
+      await _load();
+      widget.onSaved?.call();
+    }
   }
 
   Future<void> _load() async {
@@ -246,10 +255,39 @@ class _PaymentSummaryState extends ConsumerState<PaymentSummary> {
     }
   }
 
+  Widget _totalLine(Map<String, dynamic>? p) {
+    final paid = p != null && p['status'] == 'paid' ? p['amount'] as num : 0;
+    Widget cell(String label, String value) => Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: const TextStyle(fontSize: 11, color: Colors.black54)),
+            Text('₹$value', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+          ]),
+        );
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Row(children: [
+        cell('Amount', widget.total),
+        cell('Paid', paid.toStringAsFixed(paid % 1 == 0 ? 0 : 2)),
+        cell('Due', dueOf(widget.total, paid)),
+        IconButton(
+          tooltip: 'Edit payment',
+          icon: const Icon(Icons.edit_outlined, size: 18),
+          onPressed: _openForm,
+        ),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!_loaded) return const SizedBox.shrink();
     final p = _payment;
+    if (widget.total.isNotEmpty) return _totalLine(p);
     if (p == null) {
       // Not recorded yet: a tinted card with a solid button so it is easy to spot.
       return Container(
@@ -282,7 +320,6 @@ class _PaymentSummaryState extends ConsumerState<PaymentSummary> {
       );
     }
     final paid = p['status'] == 'paid';
-    final mode = '${p['mode']}';
     final amount = (p['amount'] as num).toStringAsFixed((p['amount'] as num) % 1 == 0 ? 0 : 2);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -296,7 +333,7 @@ class _PaymentSummaryState extends ConsumerState<PaymentSummary> {
         const SizedBox(width: 8),
         const Text('Payment', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
         const Spacer(),
-        Text('₹$amount · ${mode == 'upi' ? 'UPI' : mode[0].toUpperCase() + mode.substring(1)}',
+        Text('₹$amount',
             style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
         const SizedBox(width: 8),
         Container(

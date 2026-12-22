@@ -3,6 +3,7 @@ part of '../home_screen.dart';
 class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
   final _nameCtr   = TextEditingController();
   final _mobileCtr = TextEditingController();
+  final _sympCtr   = TextEditingController(); // optional
   // New first-time patient only; all optional.
   final _ageCtr  = TextEditingController();
   final _addrCtr = TextEditingController();
@@ -56,6 +57,7 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
           _selected = null;
           _mobileCtr.clear();
           _nameCtr.clear();
+          _sympCtr.clear();
           _clearPatientState();
           _loadSessions();
         }
@@ -89,6 +91,7 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
     _mobileCtr.removeListener(_onMobileChanged);
     _nameCtr.dispose();
     _mobileCtr.dispose();
+    _sympCtr.dispose();
     _ageCtr.dispose();
     _addrCtr.dispose();
     _newMemberCtr.dispose();
@@ -379,6 +382,7 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
       'doctor_id':        doctorId,
       'appointment_date': dateStr,
       'slot_id':          _selected!.slotId,
+      if (_sympCtr.text.trim().isNotEmpty) 'symptoms': _sympCtr.text.trim(),
       if (bookedMins != null) 'start_time': '${_hhmm(bookedMins)}:00', // slot booking
       'user_type':        isFamilyBooking ? 2 : 1,
       if (clinicId != null) 'clinic_id': clinicId,
@@ -430,6 +434,7 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
       ));
       _nameCtr.clear();
       _mobileCtr.clear();
+      _sympCtr.clear();
       setState(() {
         _clearPatientState();
         if (bookedMins != null) {
@@ -767,6 +772,9 @@ class _WalkInInlinePanelState extends ConsumerState<_WalkInInlinePanel> {
                       _inlineField(controller: _nameCtr, label: 'Patient Name',
                           icon: Icons.person_outline_rounded,
                           type: TextInputType.name, caps: TextCapitalization.words),
+                      const SizedBox(height: 10),
+                      _inlineField(controller: _sympCtr, label: 'Symptoms / Chief complaint (optional)',
+                          icon: Icons.medical_information_outlined, caps: TextCapitalization.sentences, maxLen: 200),
 
                       // Only for a brand-new patient: full number typed, lookup finished, nobody found.
                       if (_mobileCtr.text.trim().length == 10 && !_checkingMobile && _foundPatient == null &&

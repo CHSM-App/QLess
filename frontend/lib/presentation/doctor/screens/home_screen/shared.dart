@@ -60,6 +60,8 @@ const List<BoxShadow> kNoShadow = [];
 const _kHomeWideBreak = 900.0;
 const _kHomeFullBreak = 1300.0;
 const _kHomeSideWidth = 260.0;
+const _kWalkInMinWidth = 320.0;
+const _kWalkInWidthPref = 'walk_in_pane_width';
 
 int? _minutesFromTimeString(String? raw) {
   if (raw == null || raw.trim().isEmpty) return null;

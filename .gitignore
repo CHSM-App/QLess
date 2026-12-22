@@ -76,3 +76,4 @@ deploy/node_modules/
 backend/uploads/patient_photos/
 backend/uploads/reports/
 frontend/flutter_03.png
+backend/uploads/expense_bills/

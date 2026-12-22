@@ -194,6 +194,7 @@ const UPLOADS_DIR = require('./uploads');
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 // Medical reports are served only through the ownership-checked /reports/:id/file route.
 app.use('/uploads/reports', (req, res) => res.sendStatus(404));
+for (const mount of ['/uploads/expense_bills', '/files/uploads/expense_bills']) app.use(mount, (req, res) => res.sendStatus(404));
 app.use('/uploads', uploadAuth, express.static(UPLOADS_DIR));
 // Patient photos on a second path: production's host answers an empty 404 for /uploads/*
 // before it reaches node. The "/uploads/" inside the URL keeps the app adding ?token=.
@@ -202,6 +203,11 @@ app.use('/uploads', uploadAuth, express.static(UPLOADS_DIR));
 app.use('/files/uploads/reports', (req, res) => res.sendStatus(404));
 app.use('/files/uploads', uploadAuth, express.static(UPLOADS_DIR));
 app.use('/pphoto/uploads', uploadAuth, express.static(path.join(UPLOADS_DIR, 'patient_photos')));
+
+// Expense bill photos: only the doctor who owns the folder.
+const ownBills = (req, res, next) => (Number(req.user.role_id) === ROLE.DOCTOR && req.path.startsWith(`/${req.user.uid}/`)
+  ? next() : res.sendStatus(404));
+app.use('/xbill/uploads', uploadAuth, ownBills, express.static(path.join(UPLOADS_DIR, 'expense_bills')));
 
 // Landing page static assets (CSS, JS, images).
 app.use(express.static(PUBLIC_DIR));

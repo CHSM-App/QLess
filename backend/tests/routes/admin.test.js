@@ -165,18 +165,18 @@ describe('GET /admin/doctors/all', () => {
 
 describe('POST /admin/doctors/:id/ai-tokens', () => {
   const topUp = (body, headers = admin()) => request(app).post('/admin/doctors/5/ai-tokens').set(headers).send(body);
-  test('adds tokens (or null for no limit) and returns the new total', async () => {
+  test('sets the balance (or null for no limit) and returns the new total', async () => {
     mockDb.respond = () => [{ ai_tokens: 1500000 }];
-    expect((await topUp({ add: 500000 })).body).toEqual({ success: true, tokens: 1500000 });
-    expect(mockDb.calls[0].inputs).toMatchObject({ id: 5, a: 500000 });
-    await topUp({ add: null });
-    expect(mockDb.calls[1].inputs.a).toBeNull();
+    expect((await topUp({ balance: 500000 })).body).toEqual({ success: true, tokens: 1500000 });
+    expect(mockDb.calls[0].inputs).toMatchObject({ id: 5, b: 500000 });
+    await topUp({ balance: null });
+    expect(mockDb.calls[1].inputs.b).toBeNull();
   });
   test('unknown doctor → 404', async () => {
-    expect((await topUp({ add: 1 })).status).toBe(404);
+    expect((await topUp({ balance: 0 })).status).toBe(404);
   });
-  test.each([[0], [1.5], ['500'], [1000000001], [undefined]])('rejects %p', async (add) => {
-    expect((await topUp({ add })).status).toBe(400);
+  test.each([[-1], [1.5], ['500'], [1000000001], [undefined]])('rejects %p', async (balance) => {
+    expect((await topUp({ balance })).status).toBe(400);
   });
   test('doctor token → 403', async () => {
     expect((await topUp({ add: 5 }, authHeader({ role_id: ROLE.DOCTOR }))).status).toBe(403);

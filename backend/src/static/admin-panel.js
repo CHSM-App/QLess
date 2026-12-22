@@ -131,7 +131,7 @@
   // ---- drawer ----
   function kv(k, v) { return '<div class="kv"><span class="k">' + k + '</span><span>' + v + '</span></div>'; }
 
-  // Drawer: tokens used and left, and a top-up box.
+  // Drawer: tokens used and left, and a set-balance box.
   function renderAi() {
     var d = current;
     if (!d) return;
@@ -143,10 +143,10 @@
       kv('Total granted', limited ? num(d.ai_tokens) : 'no limit') +
       kv('Left', limited ? num(Math.max(d.ai_tokens - (d.ai_used || 0), 0)) : '—') +
       '<div style="display:flex;gap:8px;margin-top:10px">' +
-      '<input class="search" id="aiInput" type="number" style="flex:1" aria-label="Tokens to add" placeholder="Tokens to add">' +
-      '<button class="manage" id="aiSave">Top up</button>' +
+      '<input class="search" id="aiInput" type="number" style="flex:1" min="0" aria-label="Tokens the doctor should have left" placeholder="Balance (tokens left)">' +
+      '<button class="manage" id="aiSave">Set balance</button>' +
       (limited ? '<button class="manage" id="aiFree">No limit</button>' : '') + '</div>' +
-      '<div class="biz-sub" style="margin-top:6px">10,00,000 tokens = about $0.10 of AI cost. Enter a minus number to correct a mistake. When tokens finish, or the switch is off, AI stops for this doctor and their receptionists.</div>';
+      '<div class="biz-sub" style="margin-top:6px">10,00,000 tokens = about $0.10 of AI cost. Type the balance the doctor should have now: it replaces the old one. When tokens finish, or the switch is off, AI stops for this doctor and their receptionists.</div>';
   }
   $('dAi').addEventListener('change', function (e) {
     if (e.target.id !== 'aiOn' || !current) return;
@@ -158,11 +158,13 @@
   $('dAi').addEventListener('click', function (e) {
     var button = e.target, free = button.id === 'aiFree';
     if ((button.id !== 'aiSave' && !free) || !current) return;
-    var add = free ? null : Number($('aiInput').value.trim());
-    if (!free && !add) return toast('Enter the number of tokens to add', true);
+    var text = $('aiInput').value.trim();
+    var balance = free ? null : Number(text);
+    // an empty box must not read as 0 and wipe the balance
+    if (!free && (text === '' || !Number.isInteger(balance) || balance < 0)) return toast('Enter the balance (0 or more)', true);
     var doctor = current;
-    button.disabled = true; // a double click must not top up twice
-    api('/doctors/' + doctor.doctor_id + '/ai-tokens', { method: 'POST', body: JSON.stringify({ add: add }) })
+    button.disabled = true;
+    api('/doctors/' + doctor.doctor_id + '/ai-tokens', { method: 'POST', body: JSON.stringify({ balance: balance }) })
       .then(function (r) {
         doctor.ai_tokens = r.tokens;
         toast(free ? 'Limit removed' : 'Tokens updated');

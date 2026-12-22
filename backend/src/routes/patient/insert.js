@@ -10,6 +10,7 @@ const path = require("path");
 const fs = require("fs-extra");
 const doctorLeaveSql = require('../../queries/doctorLeave');
 const appointmentsSql = require('../../queries/appointments');
+const { notifyTokensInBackground } = require('../doctor/insert/shared');
 
 function emitQueueUpdate(req, event, doctor_id, extra = {}) {
   const io = req.app.get('io');
@@ -82,6 +83,28 @@ router.post('/insertFamilyMember', async (req, res) => {
 
 
 
+// Fire-and-forget; family members (user_type 2) notify the head's device.
+async function notifyLateBooker(doctor_id, patient_id, user_type) {
+  try {
+    const r = await db.request()
+      .input('patient_id', patient_id)
+      .input('user_type', user_type)
+      .input('doctor_id', doctor_id)
+      .query(`
+        SELECT TOP 1 CASE WHEN @user_type = 2 THEN p2.token ELSE p.token END AS token,
+               (SELECT TOP 1 name FROM doctors WHERE doctor_id = @doctor_id) AS doctor_name
+        FROM (SELECT 1 AS x) d
+        LEFT JOIN patients p ON p.patient_id = @patient_id
+        LEFT JOIN family_members fm ON @user_type = 2 AND fm.member_id = @patient_id
+        LEFT JOIN patients p2 ON p2.patient_id = fm.family_id`);
+    const { token, doctor_name } = r.recordset?.[0] || {};
+    if (!token || !String(token).trim()) return;
+    await notifyTokensInBackground([token], 'Queue already started',
+      `Dr. ${doctor_name || 'your doctor'} has already started the queue. Please reach the clinic soon.`,
+      doctor_id, 'bookLate');
+  } catch (e) { log.error('[bookLate] ' + e.message); }
+}
+
 router.post('/appointment/book', async (req, res) => {
   const { doctor_id, patient_id, appointment_date, start_time, user_type, slot_id, symptoms, clinic_id } = req.body;
 
@@ -146,6 +169,9 @@ router.post('/appointment/book', async (req, res) => {
     const booked = result.recordset[0].success === 1;
     if (booked) emitQueueUpdate(req, 'booked', doctor_id);
     res.json({ success: booked, message: result.recordset[0].message });
+
+    // Queue already running: "Doctor Arrived" went out at start, so tell this late booker.
+    if (booked && queueRow?.queue_status === 1) notifyLateBooker(doctor_id, patient_id, user_type);
 
   } catch (error) {
     log.error('appointment/book error: ' + error.message);

@@ -40,7 +40,7 @@ String noteField(dynamic notes, String label) {
   return '';
 }
 
-const _dentalLabels = ['Medical history', 'Dental history', 'Findings', 'Treatment plan', 'Work details', 'Tooth no', 'Working length', 'Total amount'];
+const _dentalLabels = ['Medical history', 'Dental history', 'Findings', 'Treatment plan', 'Work details', 'Tooth no', 'Working length'];
 
 /// True when any visit carries dental case-sheet / visit lines — so other doctors never see the table.
 bool hasDentalVisits(List<Map<String, dynamic>> rows) =>
@@ -56,6 +56,21 @@ String dueOf(String total, num paid) {
   return _money(d < 0 ? 0 : d);
 }
 
+/// Amount, Paid, Due of one visit: Amount is the "Total amount" note, Paid the recorded payment.
+/// Other doctors' older visits have no total, only one payment marked paid or pending.
+List<String> _money3(Map<String, dynamic> v, {required bool general}) {
+  final total = noteField(v['clinical_notes'], 'Total amount');
+  final amount = v['amount'] as num?;
+  final pending = v['payment_status'] == 'pending';
+  if (general && total.isEmpty) {
+    return amount == null
+        ? const ['', '', '']
+        : [_money(amount), _money(pending ? 0 : amount), _money(pending ? amount : 0)];
+  }
+  final paid = amount == null || pending ? 0 : amount;
+  return [total, amount == null ? '' : _money(paid), dueOf(total, paid)];
+}
+
 String _fmtDate(dynamic iso) {
   final d = DateTime.tryParse('${iso ?? ''}');
   return d == null ? '' : DateFormat('d MMM yy').format(d.toLocal());
@@ -66,14 +81,16 @@ String _fmtDate(dynamic iso) {
 /// Renders nothing when the patient has no dental visits.
 class DentalVisitTable extends StatefulWidget {
   final List<Map<String, dynamic>> rows;
-  /// Prescription screen: an editable last row for today's visit, so entering a visit
-  /// looks like adding a line to this table (always shown, even with no past visits).
-  final DataRow? entryRow;
-  /// Past visits stay folded behind a "View all" button (saves space); today's [entryRow] is always visible.
+  /// Folded: only the latest two visits show, the rest sit behind a "View all" button.
   final bool initiallyOpen;
   /// Tapping a past visit's row opens that visit (its full prescription).
   final void Function(Map<String, dynamic> visit)? onOpen;
-  const DentalVisitTable({super.key, required this.rows, this.entryRow, this.initiallyOpen = false, this.onOpen});
+  /// Show visits even without dental lines (the screen already knows the doctor is a dentist).
+  final bool allVisits;
+  /// Other doctors: symptoms, diagnosis and medicines instead of the tooth columns.
+  final bool general;
+  const DentalVisitTable({super.key, required this.rows, this.initiallyOpen = false, this.onOpen, this.allVisits = false,
+      this.general = false});
 
   @override
   State<DentalVisitTable> createState() => _DentalVisitTableState();
@@ -91,7 +108,7 @@ class _DentalVisitTableState extends State<DentalVisitTable> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.entryRow == null && !hasDentalVisits(widget.rows)) return const SizedBox.shrink();
+    if (widget.allVisits ? widget.rows.isEmpty : !hasDentalVisits(widget.rows)) return const SizedBox.shrink();
     const head = TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF718096), letterSpacing: .3);
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -108,7 +125,7 @@ class _DentalVisitTableState extends State<DentalVisitTable> {
           open: _open,
           onToggle: () => setState(() => _open = !_open),
         ),
-        if (_open || widget.entryRow != null || widget.rows.isNotEmpty) Scrollbar(
+        Scrollbar(
           controller: _scroll,
           thumbVisibility: true, // always visible so the doctor can see the table scrolls sideways
           child: SingleChildScrollView(
@@ -120,26 +137,29 @@ class _DentalVisitTableState extends State<DentalVisitTable> {
               dividerThickness: .6, showCheckboxColumn: false, // rows are tappable, no select boxes
               dataTextStyle: const TextStyle(fontSize: 12.5, color: Color(0xFF2D3748)),
               columns: [
-                for (final c in const ['Date', 'Work details', 'Tooth no', 'Working length', 'Amount', 'Paid', 'Due', 'Next appointment'])
+                for (final c in widget.general
+                    ? const ['Date', 'Symptoms', 'Diagnosis', 'Medicines', 'Amount', 'Paid', 'Due', 'Next appointment']
+                    : const ['Date', 'Work details', 'Tooth no', 'Working length', 'Amount', 'Paid', 'Due', 'Next appointment'])
                   DataColumn(label: Text(c, style: head)),
               ],
               rows: [
-                if (widget.entryRow != null) widget.entryRow!, // today first, past visits below
-                // Folded: only the latest past visit; "View all" shows the rest.
-                for (final v in (_open ? widget.rows : widget.rows.take(1)))
+                // Folded: the latest two past visits; "View all" shows the rest.
+                for (final v in (_open ? widget.rows : widget.rows.take(2)))
                   DataRow(
                     onSelectChanged: widget.onOpen == null || v['appointment_id'] == null ? null : (_) => widget.onOpen!(v),
                     cells: [
                     DataCell(Text(_fmtDate(v['prescription_date']))),
-                    DataCell(ConstrainedBox(constraints: const BoxConstraints(maxWidth: 150),
-                        child: Text(noteField(v['clinical_notes'], 'Work details')))),
-                    DataCell(Text(noteField(v['clinical_notes'], 'Tooth no'))),
-                    DataCell(Text(noteField(v['clinical_notes'], 'Working length'))),
-                    DataCell(Text(noteField(v['clinical_notes'], 'Total amount'))),
-                    DataCell(Text(v['amount'] == null
-                        ? '' : '${_money(v['amount'] as num)}${v['payment_status'] == 'pending' ? ' (pending)' : ''}')),
-                    DataCell(Text(dueOf(noteField(v['clinical_notes'], 'Total amount'),
-                        v['amount'] == null ? 0 : (v['amount'] as num)))),
+                    if (widget.general)
+                      for (final k in const ['symptoms', 'diagnosis', 'medicines'])
+                        DataCell(ConstrainedBox(constraints: const BoxConstraints(maxWidth: 160),
+                            child: Text('${v[k] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis)))
+                    else ...[
+                      DataCell(ConstrainedBox(constraints: const BoxConstraints(maxWidth: 150),
+                          child: Text(noteField(v['clinical_notes'], 'Work details')))),
+                      DataCell(Text(noteField(v['clinical_notes'], 'Tooth no'))),
+                      DataCell(Text(noteField(v['clinical_notes'], 'Working length'))),
+                    ],
+                    for (final x in _money3(v, general: widget.general)) DataCell(Text(x)), // Amount, Paid, Due
                     DataCell(Text([_fmtDate(v['follow_up_date']), '${v['follow_up_time'] ?? ''}']
                         .where((s) => s.isNotEmpty).join(' '))),
                   ]),
@@ -166,7 +186,7 @@ class _FoldHeader extends StatelessWidget {
           child: Text(title,
               style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF718096), letterSpacing: .5)),
         ),
-        if (count > 1) // one past visit is already shown, nothing more to expand
+        if (count > 2) // two visits are already shown, nothing more to expand
           TextButton.icon(
             onPressed: onToggle,
             icon: Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 18),
