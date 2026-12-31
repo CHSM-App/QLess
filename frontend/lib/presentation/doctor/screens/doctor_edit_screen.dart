@@ -675,7 +675,7 @@ class _DoctorEditProfilePageState extends ConsumerState<DoctorEditProfilePage> {
                 color: kBg,
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: kBorder)),
-            child: TextField(
+            child: TextField(textCapitalization: TextCapitalization.sentences, 
               controller: ctrl,
               keyboardType: keyboard,
               inputFormatters: inputFormatters,

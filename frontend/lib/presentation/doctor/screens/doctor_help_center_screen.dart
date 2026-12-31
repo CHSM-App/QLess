@@ -184,7 +184,7 @@ class _HelpHeader extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 12),
-              TextField(
+              TextField(textCapitalization: TextCapitalization.sentences, 
                 controller: searchCtrl,
                 onChanged: onChanged,
                 textInputAction: TextInputAction.search,

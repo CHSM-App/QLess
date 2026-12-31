@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qless/core/network/dio_provider.dart' show dioProvider;
 import 'package:qless/presentation/doctor/providers/doctor_repository_provider.dart' show offlineQueueStoreProvider;
 import 'package:intl/intl.dart';
+import 'package:qless/presentation/doctor/widgets/dental_history_card.dart' show noteItems;
+import 'package:qless/presentation/doctor/widgets/plan_rows_view.dart';
+import 'package:qless/core/clinical_notes.dart' show planRows;
 
 /// This doctor's past visits of one patient, newest first, each with its payment
 /// (backend: GET doctor/insert/patientVisits/:patient_id).
@@ -68,6 +71,14 @@ List<String> _money3(Map<String, dynamic> v, {required bool general}) {
         : [_money(amount), _money(pending ? 0 : amount), _money(pending ? amount : 0)];
   }
   final paid = amount == null || pending ? 0 : amount;
+  // A visit that saved the plan with its per-procedure paid: Amount = the plan, Paid = received in this visit,
+  // Due = what is still unpaid on the whole plan at that visit (not plan − this visit's payment).
+  final plan = noteField(v['clinical_notes'], 'Treatment plan');
+  final rows = !general && plan.contains(' paid ') ? planRows(plan) : null;
+  if (rows != null) {
+    final planTotal = rows.fold<num>(0, (s, r) => s + (num.tryParse(r.$4) ?? 0)), planPaid = rows.fold<num>(0, (s, r) => s + (num.tryParse(r.$5) ?? 0));
+    return [_money(planTotal), amount == null ? '' : _money(paid), _money(planTotal - planPaid < 0 ? 0 : planTotal - planPaid)];
+  }
   return [total, amount == null ? '' : _money(paid), dueOf(total, paid)];
 }
 
@@ -75,6 +86,20 @@ String _fmtDate(dynamic iso) {
   final d = DateTime.tryParse('${iso ?? ''}');
   return d == null ? '' : DateFormat('d MMM yy').format(d.toLocal());
 }
+
+// w = width of the column; flex > 0 = it also takes the spare width (text columns), 0 = fixed.
+// Short columns stay fixed so the gaps stay even and the text columns grow with the screen.
+typedef _Col = ({String title, double w, int flex});
+const List<_Col> _dentalCols = [
+  (title: 'Date', w: 84, flex: 0), (title: 'Work details', w: 130, flex: 1), (title: 'Tooth no', w: 70, flex: 0),
+  (title: 'Working length', w: 112, flex: 0), (title: 'Amount', w: 66, flex: 0), (title: 'Paid', w: 56, flex: 0),
+  (title: 'Due', w: 56, flex: 0), (title: 'Next appointment', w: 130, flex: 0),
+];
+const List<_Col> _generalCols = [
+  (title: 'Date', w: 84, flex: 0), (title: 'Symptoms', w: 110, flex: 1), (title: 'Diagnosis', w: 110, flex: 1),
+  (title: 'Medicines', w: 130, flex: 1), (title: 'Amount', w: 66, flex: 0), (title: 'Paid', w: 56, flex: 0),
+  (title: 'Due', w: 56, flex: 0), (title: 'Next appointment', w: 130, flex: 0),
+];
 
 /// One "Visit history" table, one row per visit:
 /// Date | Work details | Tooth no | Working length | Amount | Paid | Next appointment.
@@ -89,8 +114,11 @@ class DentalVisitTable extends StatefulWidget {
   final bool allVisits;
   /// Other doctors: symptoms, diagnosis and medicines instead of the tooth columns.
   final bool general;
+  /// Tapping a row opens it in place: that visit's Findings, Medical history, Dental history and Treatment plan,
+  /// with "Open full visit" (onOpen) at the end. A visit with none of them still opens via onOpen.
+  final bool expandable;
   const DentalVisitTable({super.key, required this.rows, this.initiallyOpen = false, this.onOpen, this.allVisits = false,
-      this.general = false});
+      this.general = false, this.expandable = false});
 
   @override
   State<DentalVisitTable> createState() => _DentalVisitTableState();
@@ -99,6 +127,46 @@ class DentalVisitTable extends StatefulWidget {
 class _DentalVisitTableState extends State<DentalVisitTable> {
   final _scroll = ScrollController();
   late bool _open = widget.initiallyOpen;
+  final _expanded = <Object>{}; // visits whose details are showing
+
+  static const _sheet = ['Findings', 'Medical history', 'Dental history', 'Treatment plan'];
+  Map<String, String> _sections(Map<String, dynamic> v) =>
+      {for (final l in _sheet) if (noteField(v['clinical_notes'], l).isNotEmpty) l: noteField(v['clinical_notes'], l)};
+
+  Widget _details(Map<String, dynamic> v, Map<String, String> sec) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
+        decoration: const BoxDecoration(color: Color(0xFFF7FAFC), border: Border(bottom: BorderSide(color: Color(0xFFEDF2F7)))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final e in sec.entries) ...[
+            const SizedBox(height: 6),
+            Text(e.key.toUpperCase(), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .5, color: Color(0xFF0F7B6C))),
+            if (e.key == 'Treatment plan' && planRowsView(e.value) != null)
+              planRowsView(e.value)!
+            else
+            for (final it in noteItems(e.value))
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('•  ', style: TextStyle(fontSize: 13, color: Color(0xFF718096))),
+                  Expanded(child: Text(it, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                ]),
+              ),
+          ],
+          if (widget.onOpen != null && v['appointment_id'] != null)
+            Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => widget.onOpen!(v), child: const Text('Open full visit ›'))),
+        ]),
+      );
+
+  /// Text of column [i] for visit [v], in the order of _dentalCols / _generalCols.
+  String _cellText(Map<String, dynamic> v, int i) {
+    final money = _money3(v, general: widget.general);
+    final next = [_fmtDate(v['follow_up_date']), '${v['follow_up_time'] ?? ''}'].where((s) => s.isNotEmpty).join(' ');
+    final mid = widget.general
+        ? [for (final k in const ['symptoms', 'diagnosis', 'medicines']) '${v[k] ?? ''}']
+        : [for (final l in const ['Work details', 'Tooth no', 'Working length']) noteField(v['clinical_notes'], l)];
+    return [_fmtDate(v['prescription_date']), ...mid, ...money, next][i];
+  }
 
   @override
   void dispose() {
@@ -109,7 +177,7 @@ class _DentalVisitTableState extends State<DentalVisitTable> {
   @override
   Widget build(BuildContext context) {
     if (widget.allVisits ? widget.rows.isEmpty : !hasDentalVisits(widget.rows)) return const SizedBox.shrink();
-    const head = TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF718096), letterSpacing: .3);
+    const head = TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Color(0xFF1A202C), letterSpacing: .3);
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
@@ -123,50 +191,70 @@ class _DentalVisitTableState extends State<DentalVisitTable> {
           title: 'VISIT HISTORY',
           count: widget.rows.length,
           open: _open,
+          always: widget.expandable,
           onToggle: () => setState(() => _open = !_open),
         ),
-        Scrollbar(
-          controller: _scroll,
-          thumbVisibility: true, // always visible so the doctor can see the table scrolls sideways
-          child: SingleChildScrollView(
+        if (!(widget.expandable && !_open)) LayoutBuilder(builder: (context, box) {
+          // Fills the card; below the columns' total it scrolls sideways instead of squeezing them.
+          final cols = widget.general ? _generalCols : _dentalCols;
+          final minW = cols.fold<double>(20, (s, c) => s + c.w); // + row padding
+          final w = box.maxWidth < minW ? minW : box.maxWidth;
+          final shown = _open ? widget.rows : widget.rows.take(2);
+          Widget cell(int i, Widget child) => cols[i].flex > 0
+              ? Expanded(flex: cols[i].flex, child: child)
+              : SizedBox(width: cols[i].w, child: child);
+          Widget txt(String s, {Color? color, FontWeight? weight}) => s.isEmpty
+              ? const Text('–', style: TextStyle(fontSize: 12.5, color: Color(0xFFCBD5E0)))
+              : Text(s, maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12.5, color: color ?? const Color(0xFF2D3748), fontWeight: weight));
+          final table = SizedBox(
+            width: w,
+            child: Column(children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                decoration: BoxDecoration(color: const Color(0xFFF7FAFC), borderRadius: BorderRadius.circular(8)),
+                child: Row(children: [for (var i = 0; i < cols.length; i++) cell(i, Text(cols[i].title, style: head))]),
+              ),
+              for (final v in shown) ...[
+                InkWell(
+                  // a row opens that visit's prescription; only without onOpen does it expand in place
+                  onTap: widget.onOpen != null && v['appointment_id'] != null
+                      ? () => widget.onOpen!(v)
+                      : widget.expandable && _sections(v).isNotEmpty
+                          ? () => setState(() { final k = v['appointment_id'] ?? v; _expanded.contains(k) ? _expanded.remove(k) : _expanded.add(k); })
+                          : null,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                    decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Color(0xFFEDF2F7)))),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      for (var i = 0; i < cols.length; i++)
+                        cell(i, () {
+                          final t = _cellText(v, i);
+                          // Money due is flagged so it stands out at a glance.
+                          final due = cols[i].title == 'Due' && (double.tryParse(t) ?? 0) > 0;
+                          return txt(t,
+                              color: due ? const Color(0xFFC53030) : null,
+                              weight: i == 0 || due ? FontWeight.w700 : null);
+                        }()),
+                    ]),
+                  ),
+                ),
+                if (widget.expandable && _expanded.contains(v['appointment_id'] ?? v) && _sections(v).isNotEmpty) _details(v, _sections(v)),
+              ],
+            ]),
+          );
+          if (w == box.maxWidth) return table;
+          return Scrollbar(
             controller: _scroll,
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.only(bottom: 12), // room for the scrollbar
-            child: DataTable(
-              headingRowHeight: 30, dataRowMinHeight: 44, dataRowMaxHeight: 48, columnSpacing: 12, horizontalMargin: 4,
-              dividerThickness: .6, showCheckboxColumn: false, // rows are tappable, no select boxes
-              dataTextStyle: const TextStyle(fontSize: 12.5, color: Color(0xFF2D3748)),
-              columns: [
-                for (final c in widget.general
-                    ? const ['Date', 'Symptoms', 'Diagnosis', 'Medicines', 'Amount', 'Paid', 'Due', 'Next appointment']
-                    : const ['Date', 'Work details', 'Tooth no', 'Working length', 'Amount', 'Paid', 'Due', 'Next appointment'])
-                  DataColumn(label: Text(c, style: head)),
-              ],
-              rows: [
-                // Folded: the latest two past visits; "View all" shows the rest.
-                for (final v in (_open ? widget.rows : widget.rows.take(2)))
-                  DataRow(
-                    onSelectChanged: widget.onOpen == null || v['appointment_id'] == null ? null : (_) => widget.onOpen!(v),
-                    cells: [
-                    DataCell(Text(_fmtDate(v['prescription_date']))),
-                    if (widget.general)
-                      for (final k in const ['symptoms', 'diagnosis', 'medicines'])
-                        DataCell(ConstrainedBox(constraints: const BoxConstraints(maxWidth: 160),
-                            child: Text('${v[k] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis)))
-                    else ...[
-                      DataCell(ConstrainedBox(constraints: const BoxConstraints(maxWidth: 150),
-                          child: Text(noteField(v['clinical_notes'], 'Work details')))),
-                      DataCell(Text(noteField(v['clinical_notes'], 'Tooth no'))),
-                      DataCell(Text(noteField(v['clinical_notes'], 'Working length'))),
-                    ],
-                    for (final x in _money3(v, general: widget.general)) DataCell(Text(x)), // Amount, Paid, Due
-                    DataCell(Text([_fmtDate(v['follow_up_date']), '${v['follow_up_time'] ?? ''}']
-                        .where((s) => s.isNotEmpty).join(' '))),
-                  ]),
-              ],
+            thumbVisibility: true, // visible so the doctor can see the table scrolls sideways
+            child: SingleChildScrollView(
+              controller: _scroll,
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(bottom: 12), // room for the scrollbar
+              child: table,
             ),
-          ),
-        ),
+          );
+        }),
       ]),
     );
   }
@@ -178,19 +266,22 @@ class _FoldHeader extends StatelessWidget {
   final int count;
   final bool open;
   final VoidCallback onToggle;
-  const _FoldHeader({required this.title, required this.count, required this.open, required this.onToggle});
+  final bool always; // button even for 1-2 visits (the table starts folded)
+  const _FoldHeader({required this.title, required this.count, required this.open, required this.onToggle, this.always = false});
 
   @override
-  Widget build(BuildContext context) => Row(children: [
+  Widget build(BuildContext context) => InkWell(
+      onTap: always ? onToggle : null,
+      child: Row(children: [
         Expanded(
           child: Text(title,
               style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF718096), letterSpacing: .5)),
         ),
-        if (count > 2) // two visits are already shown, nothing more to expand
+        if (always || count > 2) // otherwise the (up to) two visits are already shown
           TextButton.icon(
             onPressed: onToggle,
             icon: Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 18),
             label: Text(open ? 'Hide' : 'View all ($count)'),
           ),
-      ]);
+      ]));
 }

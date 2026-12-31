@@ -71,6 +71,8 @@ class MedicalReport {
           if (_s(key).isNotEmpty) (label, _s(key)),
       ];
 
+  /// False for a report that was only saved: its AI summary is asked for later (ReportsApi.summarizeSaved).
+  bool get hasSummary => _summary.isNotEmpty;
   bool get isAssigned => patientId != null;
   int get abnormalCount => findings.where((f) => f.flag != 'normal').length;
 }
@@ -84,14 +86,27 @@ class ReportsApi {
       ];
 
   /// [files]: 1–6 photos or one PDF. Claude runs once here; the result is saved.
-  Future<MedicalReport> summarize(List<File> files, {int? patientId, int? userType, int? prescriptionId}) async {
+  Future<MedicalReport> summarize(List<File> files, {int? patientId, int? userType, int? prescriptionId}) =>
+      _send('reports/summarize', files, patientId, userType, prescriptionId);
+
+  /// Same files, only saved: no AI, no credit. The summary can be asked for later.
+  Future<MedicalReport> upload(List<File> files, {int? patientId, int? userType, int? prescriptionId}) =>
+      _send('reports/upload', files, patientId, userType, prescriptionId);
+
+  /// The AI summary of a report that was only saved.
+  Future<MedicalReport> summarizeSaved(int reportId) async {
+    final res = await dio.post('reports/$reportId/summarize', options: Options(receiveTimeout: const Duration(seconds: 120)));
+    return MedicalReport.fromJson(Map<String, dynamic>.from(res.data['report'] as Map));
+  }
+
+  Future<MedicalReport> _send(String path, List<File> files, int? patientId, int? userType, int? prescriptionId) async {
     final form = FormData.fromMap({
       if (patientId != null) 'patient_id': patientId,
       if (userType != null) 'user_type': userType,
       if (prescriptionId != null) 'prescription_id': prescriptionId,
       'files': [for (final f in files) await MultipartFile.fromFile(f.path, filename: p.basename(f.path))],
     });
-    final res = await dio.post('reports/summarize',
+    final res = await dio.post(path,
         data: form,
         options: Options(
           contentType: 'multipart/form-data',

@@ -314,7 +314,7 @@ extension _DraftDaySelectorView on _DoctorProfileSetupScreenState {
         children: [
           _FieldLabel(label: label, required: required),
           const SizedBox(height: 8),
-          TextFormField(
+          TextFormField(textCapitalization: TextCapitalization.sentences, 
             controller: controller,
             focusNode: focusNode,
             keyboardType: keyboard,
@@ -399,7 +399,7 @@ extension _DraftDaySelectorView on _DoctorProfileSetupScreenState {
         children: [
           _FieldLabel(label: label, required: required),
           const SizedBox(height: 8),
-          TextFormField(
+          TextFormField(textCapitalization: TextCapitalization.sentences, 
             controller: controller,
             focusNode: focusNode,
             maxLines: 3,

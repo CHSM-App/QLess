@@ -23,6 +23,7 @@ ReceptionistApiModel _$ReceptionistApiModelFromJson(
   Token: json['token'] as String?,
   doctorId: (json['doctor_id'] as num?)?.toInt(),
   doctorMobile: json['doctor_mobile'] as String?,
+  clinicIds: json['clinic_ids'] as String?,
 );
 
 Map<String, dynamic> _$ReceptionistApiModelToJson(
@@ -42,4 +43,5 @@ Map<String, dynamic> _$ReceptionistApiModelToJson(
   'token': instance.Token,
   'doctor_id': instance.doctorId,
   'doctor_mobile': instance.doctorMobile,
+  'clinic_ids': instance.clinicIds,
 };

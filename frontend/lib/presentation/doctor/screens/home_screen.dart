@@ -761,16 +761,17 @@ class _QueueHomePageState extends ConsumerState<QueueHomePage> with WidgetsBindi
               ),
             ),
           // Scan a lab report (AI summary) — sits above the walk-in button.
-          if (kAiReportsEnabled && (!isWide || (!isFullWide && !_showWalkInForm)))
+          if (kAiReportsEnabled)
             Positioned(
               right: 20,
-              bottom: fabBottom + (_isDoctorOnLeaveToday ? 0 : 68),
+              bottom: fabBottom +
+                  (!_isDoctorOnLeaveToday && (!isWide || (!isFullWide && !_showWalkInForm)) ? 68 : 0),
               child: FloatingActionButton.small(
                 heroTag: 'scanReport',
                 onPressed: () => Navigator.push(context, MaterialPageRoute(
                     builder: (_) => const ReportCaptureScreen(isPatient: false))),
-                backgroundColor: Colors.white,
-                foregroundColor: kPrimaryDark,
+                backgroundColor: const Color(0xFFE65100),
+                foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 tooltip: 'Scan Report (AI summary)',
                 child: const Icon(Icons.document_scanner_outlined),

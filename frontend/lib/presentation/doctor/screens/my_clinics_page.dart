@@ -624,7 +624,7 @@ class _AddClinicPageState extends ConsumerState<AddClinicPage> {
         children: [
           _FieldLabel(label: label, required: required),
           const SizedBox(height: 8),
-          TextField(
+          TextField(textCapitalization: TextCapitalization.sentences, 
             controller: controller,
             keyboardType: keyboard,
             style: const TextStyle(fontSize: 14, color: Color(0xFF1A1D2E), fontWeight: FontWeight.w600),
@@ -684,7 +684,7 @@ class _AddClinicPageState extends ConsumerState<AddClinicPage> {
         children: [
           _FieldLabel(label: label, required: required),
           const SizedBox(height: 8),
-          TextField(
+          TextField(textCapitalization: TextCapitalization.sentences, 
             controller: controller,
             maxLines: 3,
             style: const TextStyle(fontSize: 14, color: Color(0xFF1A1D2E), fontWeight: FontWeight.w600),
@@ -1468,7 +1468,7 @@ class _MapPickerScreenState extends State<_MapPickerScreen> {
                         BoxShadow(color: Color(0x18000000), blurRadius: 14, offset: Offset(0, 4)),
                       ],
                     ),
-                    child: TextField(
+                    child: TextField(textCapitalization: TextCapitalization.sentences, 
                       controller: _searchCtrl,
                       focusNode: _focusNode,
                       onChanged: _onSearchChanged,

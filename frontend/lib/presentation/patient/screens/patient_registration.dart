@@ -776,7 +776,7 @@ class _PatientRegistrationScreenState
                                   label: 'Date of Birth', required: true),
                             ),
                             const SizedBox(height: 8),
-                            TextFormField(
+                            TextFormField(textCapitalization: TextCapitalization.sentences, 
                               controller: _dobController,
                               readOnly: true,
                               onTap: _selectDob,

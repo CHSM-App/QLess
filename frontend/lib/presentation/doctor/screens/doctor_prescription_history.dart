@@ -2,6 +2,8 @@ import 'package:qless/core/clinical_notes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qless/core/network/token_provider.dart';
+import 'package:qless/presentation/doctor/widgets/dental_history_card.dart' show noteItems;
+import 'package:qless/presentation/doctor/widgets/plan_rows_view.dart';
 import 'package:qless/presentation/doctor/widgets/dental_visit_table.dart';
 import 'package:qless/domain/models/appointment_list.dart';
 import 'package:qless/presentation/doctor/providers/doctor_usecase_provider.dart';
@@ -647,18 +649,21 @@ Widget _buildHeader() => Container(
         _gap(10),
         _appointmentCard(rx),
         _gap(10),
+        // dentist: what was done today, the whole plan, the money, medicines; the case sheet and visit list come after, folded
+        if (_dentalRx(rx)) ...[..._todayAndPlan(rx), _payment(rx), _gap(10), _medicinesCard(rx), _gap(10), ..._externalAndAdvice(rx)]
+        else ...[
         if (_hasClinical(rx)) ...[_clinicalCard(rx), _gap(10)],
-        DentalVisitTable(rows: _visitsUpTo(rx), initiallyOpen: true, onOpen: _openVisit), // visit details, after the case sheet
-        _gap(10),
         _medicinesCard(rx),
         _gap(10),
-        PaymentSummary(key: ValueKey(_appointmentId), appointmentId: _appointmentId,
-            total: noteField(rx.clinicalNotes, 'Total amount'), onSaved: () => _loadDentalRows(rx.userType == 2 ? 2 : 1)),
+        _payment(rx),
+        ],
+        if (_dentalRx(rx)) ...[_gap(10), if (_hasClinical(rx)) ...[_clinicalCard(rx), _gap(10)]],
+        DentalVisitTable(rows: _visitsUpTo(rx), initiallyOpen: !_dentalRx(rx), onOpen: _openVisit),
         if (rx.followUpDate != null) ...[_gap(10), _followUpCard(rx.followUpDate!)],
         if (kAiReportsEnabled) ...[_gap(10), _reportsTile(rx)],
         _gap(10),
         _consentCard(rx),
-        if (rx.investigation?.isNotEmpty == true) ...[
+        if (rx.investigation?.isNotEmpty == true && !_dentalRx(rx)) ...[
           _gap(10),
           _sectionHeader('Investigation'),
           _gap(8),
@@ -666,7 +671,7 @@ Widget _buildHeader() => Container(
         ],
         _gap(10),
         PatientPhotosGallery(key: ValueKey(_appointmentId), patientId: widget.patientId, asOf: rx.prescriptionDate),
-        if (rx.advice?.isNotEmpty == true) ...[
+        if (rx.advice?.isNotEmpty == true && !_dentalRx(rx)) ...[
           _gap(10),
           _sectionHeader('Advice'),
           _gap(8),
@@ -697,12 +702,13 @@ Widget _buildHeader() => Container(
               _appointmentCard(rx),
               _gap(10),
               if (_hasClinical(rx)) ...[_clinicalCard(rx), _gap(10)],
-              DentalVisitTable(rows: _visitsUpTo(rx), initiallyOpen: true, onOpen: _openVisit), // visit details, after the case sheet
+              DentalVisitTable(rows: _visitsUpTo(rx), initiallyOpen: !_dentalRx(rx), onOpen: _openVisit),
+              if (_dentalRx(rx)) ...[_gap(10), ..._externalAndAdvice(rx)],
               if (rx.followUpDate != null) ...[_gap(10), _followUpCard(rx.followUpDate!)],
               if (kAiReportsEnabled) ...[_gap(10), _reportsTile(rx)],
         _gap(10),
         _consentCard(rx),
-              if (rx.investigation?.isNotEmpty == true) ...[
+              if (rx.investigation?.isNotEmpty == true && !_dentalRx(rx)) ...[
                 _gap(10),
                 _sectionHeader('Investigation'),
                 _gap(8),
@@ -710,7 +716,7 @@ Widget _buildHeader() => Container(
               ],
               _gap(10),
               PatientPhotosGallery(key: ValueKey(_appointmentId), patientId: widget.patientId, asOf: rx.prescriptionDate),
-              if (rx.advice?.isNotEmpty == true) ...[
+              if (rx.advice?.isNotEmpty == true && !_dentalRx(rx)) ...[
                 _gap(10),
                 _sectionHeader('Advice'),
                 _gap(8),
@@ -725,10 +731,10 @@ Widget _buildHeader() => Container(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 30),
           children: [
-            _medicinesCard(rx),
+            if (_dentalRx(rx)) ..._todayAndPlan(rx), // wide column: the plan table needs the room
+            _payment(rx),
             _gap(10),
-            PaymentSummary(key: ValueKey(_appointmentId), appointmentId: _appointmentId,
-            total: noteField(rx.clinicalNotes, 'Total amount'), onSaved: () => _loadDentalRows(rx.userType == 2 ? 2 : 1)),
+            _medicinesCard(rx),
           ],
         ),
       ),
@@ -809,9 +815,21 @@ Widget _buildHeader() => Container(
     return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      _sectionHeader(dental ? 'Chief complaint & Case sheet' : 'Symptoms & Diagnosis'),
+      if (dental)
+        InkWell(
+          onTap: () => setState(() => _caseOpen = !_caseOpen),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(children: [
+              Expanded(child: _sectionHeader('Case sheet · findings & history')),
+              Icon(_caseOpen ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: kTextSecondary),
+            ]),
+          ),
+        )
+      else
+        _sectionHeader('Symptoms & Diagnosis'),
       const SizedBox(height: 8),
-      _card(child: Column(children: [
+      if (!dental || _caseOpen) _card(child: Column(children: [
         if (rx.symptoms?.isNotEmpty == true) ...[
           _infoRow(dental ? 'Chief complaint' : 'Symptoms', rx.symptoms!),
           if (rx.diagnosis?.isNotEmpty == true || rx.clinicalNotes?.isNotEmpty == true) _divider(),
@@ -830,19 +848,98 @@ Widget _buildHeader() => Container(
 
   /// Dentist: only the case sheet here, one labelled row each. The visit's work, tooth, length,
   /// amount and paid are in the Visit details table, not repeated in this card.
-  static const _caseSheetLabels = {'Medical history', 'Dental history', 'Findings', 'Treatment plan'};
+  static const _caseSheetLabels = ['Findings', 'Medical history', 'Dental history'];
+  bool _caseOpen = false;
+
+  Widget _payment(PatientPrescription rx) => PaymentSummary(key: ValueKey(_appointmentId), appointmentId: _appointmentId,
+      total: noteField(rx.clinicalNotes, 'Total amount'), plan: noteField(rx.clinicalNotes, 'Treatment plan'),
+      onSaved: () { _fetchDetails(); _loadDentalRows(rx.userType == 2 ? 2 : 1); });
+
+  /// Dentist: "Done today" (only what was worked on in this visit), then the whole treatment plan.
+  List<Widget> _todayAndPlan(PatientPrescription rx) {
+    final plan = noteField(rx.clinicalNotes, 'Treatment plan');
+    final rows = planRows(plan);
+    final today = rows?.where((r) => r.$7 || (num.tryParse(r.$6) ?? 0) > 0).toList() ?? const <PlanRow>[];
+    final work = noteField(rx.clinicalNotes, 'Work details');
+    Widget box(String title, Widget child) => Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorder)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .5, color: kPrimary)),
+              const SizedBox(height: 8),
+              child,
+            ]),
+          ),
+        );
+    return [
+      if (today.isNotEmpty)
+        box('DONE TODAY', Column(children: [
+          for (final r in today)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(children: [
+                SizedBox(width: 34, child: Text(r.$1, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800))),
+                Expanded(child: Text(r.$2, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700))),
+                Text(r.$3, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: r.$3 == 'Done' ? const Color(0xFF0F7B6C) : const Color(0xFFB54708))),
+                if ((num.tryParse(r.$6) ?? 0) > 0) Text('  ·  ₹${planMoney(num.parse(r.$6))} received', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+              ]),
+            ),
+        ]))
+      else if (work.isNotEmpty)
+        box('DONE TODAY', Text(work, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700))),
+      if (plan.isNotEmpty)
+        box('TREATMENT PLAN', planRowsView(plan, table: _isTablet) ?? Text(plan, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+    ];
+  }
+
+  /// Dentist: Findings, Medical history, Dental history and Treatment plan, one card each, one bullet per item.
+  bool _dentalRx(PatientPrescription rx) => splitClinicalNotes(rx.clinicalNotes ?? '').isDental || hasDentalVisits(_dentalRows);
+
+  /// Dentist: External findings (tests / scans advised) and the advice to the patient, next to the medicines.
+  List<Widget> _externalAndAdvice(PatientPrescription rx) => !_dentalRx(rx) ? const [] : [
+        if (rx.investigation?.isNotEmpty == true) ...[_sectionHeader('External findings'), _gap(8), _adviceCard(rx.investigation!), _gap(10)],
+        if (rx.advice?.isNotEmpty == true) ...[_sectionHeader('Advice to patient'), _gap(8), _adviceCard(rx.advice!), _gap(10)],
+      ];
 
   List<Widget> _dentalVisitRows(PatientPrescription rx) {
-    final out = <Widget>[];
+    final vals = <String, String>{};
     for (final l in (rx.clinicalNotes ?? '').split('\n')) {
       final i = l.indexOf(':');
       if (i < 1) continue;
       final label = l.substring(0, i).trim();
       final value = l.substring(i + 1).trim();
-      if (value.isEmpty || !_caseSheetLabels.contains(label)) continue;
-      out..add(_divider())..add(_infoRow(label, value));
+      if (value.isNotEmpty && _caseSheetLabels.contains(label)) vals[label] = value;
     }
-    return out;
+    return [
+      for (final label in _caseSheetLabels)
+        if (vals[label] != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: const Color(0xFFF7FAFC), borderRadius: BorderRadius.circular(10), border: Border.all(color: kBorder)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label.toUpperCase(), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .5, color: kPrimary)),
+                const SizedBox(height: 6),
+                if (label == 'Treatment plan' && planRowsView(vals[label]!) != null)
+                  planRowsView(vals[label]!, table: _isTablet)!
+                else
+                for (final it in noteItems(vals[label]!))
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      const Text('•  ', style: TextStyle(fontSize: 13, color: kTextSecondary)),
+                      Expanded(child: Text(it, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kTextPrimary))),
+                    ]),
+                  ),
+              ]),
+            ),
+          ),
+    ];
   }
 
   // ── Follow-up card ────────────────────────────────────────────────

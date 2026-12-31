@@ -162,3 +162,49 @@ describe('patient report shared via a prescription', () => {
     expect((await request(app).delete('/reports/10').set(doctor())).status).toBe(403);
   });
 });
+
+describe('save first, AI summary later', () => {
+  const save = (who, files, fields = {}) => {
+    let req = request(app).post('/reports/upload').set(who);
+    for (const [k, v] of Object.entries(fields)) req = req.field(k, String(v));
+    for (const [buf, name, type] of files) req = req.attach('files', buf, { filename: name, contentType: type });
+    return req;
+  };
+
+  test('POST /reports/upload only saves: no Claude, no credits, no daily cap, empty summary', async () => {
+    fakeDb({ count: 999, credits: 3, used: 3 }); // cap reached and credits finished: still saved
+    const res = await save(doctor(), [[PDF, 'r.pdf', 'application/pdf']]);
+    expect(res.status).toBe(201);
+    expect(res.body.report).toMatchObject({ report_id: 10, files: ['pdf'], summary: {} });
+    expect(ai.summarizeReport).not.toHaveBeenCalled();
+    expect(mockDb.callsTo('INSERT INTO medical_reports')[0].inputs).toMatchObject({ summary: '{}', input_tokens: null });
+    expect(mockDb.callsTo('INSERT INTO dbo.ai_usage')).toHaveLength(0);
+  });
+
+  test('POST /reports/:id/summarize fills the summary of a saved report and bills it once', async () => {
+    const rows = [{ report_id: 10, doctor_id: 1, patient_id: null, user_type: null, file_names: '["a.pdf"]', summary: '{}', uploaded_by_role: ROLE.DOCTOR, uploaded_by_id: 1 }];
+    fakeDb({ rows, credits: 3, used: 0 });
+    const res = await request(app).post('/reports/10/summarize').set(doctor());
+    expect(res.status).toBe(200);
+    expect(ai.summarizeReport).toHaveBeenCalledTimes(1);
+    expect(ai.summarizeReport.mock.calls[0][0][0]).toMatchObject({ realType: 'application/pdf' });
+    expect(mockDb.callsTo('UPDATE medical_reports SET summary')[0].inputs).toMatchObject({ id: 10, i: 5000, o: 400 });
+    expect(mockDb.callsTo('INSERT INTO dbo.ai_usage')).toHaveLength(1);
+  });
+
+  test('a report that already has a summary is returned as is, no second Claude call', async () => {
+    const rows = [{ report_id: 10, doctor_id: 1, patient_id: null, user_type: null, file_names: '["a.pdf"]', summary: JSON.stringify(SUMMARY), uploaded_by_role: ROLE.DOCTOR, uploaded_by_id: 1 }];
+    fakeDb({ rows });
+    const res = await request(app).post('/reports/10/summarize').set(doctor());
+    expect(res.status).toBe(200);
+    expect(ai.summarizeReport).not.toHaveBeenCalled();
+  });
+
+  test("another doctor's report → 403", async () => {
+    const rows = [{ report_id: 10, doctor_id: 2, patient_id: null, user_type: null, file_names: '["a.pdf"]', summary: '{}', uploaded_by_role: ROLE.DOCTOR, uploaded_by_id: 2 }];
+    fakeDb({ rows });
+    const res = await request(app).post('/reports/10/summarize').set(doctor());
+    expect(res.status).toBe(403);
+    expect(ai.summarizeReport).not.toHaveBeenCalled();
+  });
+});

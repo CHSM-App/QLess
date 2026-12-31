@@ -634,7 +634,7 @@ Future<String?> _askNumber(BuildContext context, String title, String initial, {
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-      content: TextField(
+      content: TextField(textCapitalization: TextCapitalization.words, 
         controller: ctrl,
         autofocus: true,
         keyboardType: decimal ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.number,
@@ -963,7 +963,7 @@ class _InlineMedPickerState extends State<_InlineMedPicker> {
     final list = widget.medicines.where((m) => (m.medicineName ?? '').toLowerCase().contains(q)).toList()
       ..sort((a, b) => (a.medicineName ?? '').toLowerCase().compareTo((b.medicineName ?? '').toLowerCase()));
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      TextField(
+      TextField(textCapitalization: TextCapitalization.sentences, 
         autofocus: true,
         onChanged: (v) => setState(() => _q = v),
         style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: kTextPrimary),

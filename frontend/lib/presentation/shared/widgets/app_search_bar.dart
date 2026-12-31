@@ -49,7 +49,7 @@ class AppSearchBar extends StatelessWidget {
         valueListenable: controller,
         builder: (context, value, _) {
           final showClearIcon = showClear && value.text.isNotEmpty;
-          return TextField(
+          return TextField(textCapitalization: TextCapitalization.sentences, 
             controller: controller,
             focusNode: focusNode,
             onChanged: onChanged,

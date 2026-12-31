@@ -124,13 +124,17 @@ const fail = (res, where) => (err) => {
 // optional patient_id, user_type, prescription_id.
 // Order matters for credits: kill switch → daily cap → upload → checks →
 // duplicate lookup → Claude (only if nothing matched) → save.
-router.post('/summarize', async (req, res, next) => {
+// POST /reports/upload is the same without Claude: the files are only saved (summary empty), the AI summary
+// can be asked for later (POST /reports/:report_id/summarize).
+const capture = (saveOnly) => [async (req, res, next) => {
   try {
+    if (saveOnly) { res.on('finish', () => cleanupFiles(req).catch(() => {})); return next(); }
     if (!ai.enabled()) return res.status(503).json({ success: false, error: 'AI summary is turned off.' });
     const c = req.caller;
     const r = await db.request().input('uid', c.uid).input('role', c.role)
       .query(`SELECT COUNT(*) AS n FROM medical_reports
-              WHERE uploaded_by_id = @uid AND uploaded_by_role = @role AND created_at >= CAST(GETDATE() AS date)`);
+              WHERE uploaded_by_id = @uid AND uploaded_by_role = @role AND created_at >= CAST(GETDATE() AS date)
+                AND (input_tokens IS NOT NULL OR summary <> '{}')`); // only rows the AI ran for; saved-only uploads are free
     const limit = c.patient ? ai.DAILY_LIMIT.patient : ai.DAILY_LIMIT.staff;
     if (Number(r.recordset[0]?.n) >= limit) {
       return res.status(429).json({ success: false, error: `Daily limit of ${limit} report summaries reached. Try again tomorrow.` });
@@ -168,14 +172,14 @@ router.post('/summarize', async (req, res, next) => {
 
     // Same files uploaded before by the same side → reuse that summary, no Claude call.
     // Clinic-side rows before CONSULT_SINCE hold the old summary, not a consult.
-    const dup = await db.request().input('h', fileHash).input('d', c.doctorId || 0).input('uid', c.uid)
+    const dup = saveOnly ? { recordset: [] } : await db.request().input('h', fileHash).input('d', c.doctorId || 0).input('uid', c.uid)
       .input('since', CONSULT_SINCE)
       .query(`SELECT TOP 1 summary FROM medical_reports
               WHERE file_hash = @h AND file_names <> '[]' AND (
                 (@d <> 0 AND doctor_id = @d AND uploaded_by_role <> ${ROLE.PATIENT} AND created_at >= @since)
                 OR (@d = 0 AND uploaded_by_role = ${ROLE.PATIENT} AND uploaded_by_id = @uid))
               ORDER BY report_id DESC`);
-    let summary = dup.recordset[0]?.summary;
+    let summary = saveOnly ? '{}' : dup.recordset[0]?.summary;
     let usage = { input_tokens: null, output_tokens: null };
     if (!summary) {
       // 1 credit per Claude call, charged to the doctor (none for a patient's own unshared report).
@@ -220,7 +224,47 @@ router.post('/summarize', async (req, res, next) => {
     }
     const row = await loadReport(req, res);
     if (row) res.status(201).json({ success: true, report: toJson(row) });
-  } catch (err) { fail(res, 'summarize')(err); }
+  } catch (err) { fail(res, saveOnly ? 'upload' : 'summarize')(err); }
+}];
+router.post('/summarize', ...capture(false));
+router.post('/upload', ...capture(true));
+
+// ── POST /reports/:report_id/summarize — the AI summary of a report that was only saved.
+const MIME_OF = { '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.pdf': 'application/pdf' };
+router.post('/:report_id/summarize', async (req, res) => {
+  try {
+    if (!ai.enabled()) return res.status(503).json({ success: false, error: 'AI summary is turned off.' });
+    const c = req.caller;
+    const row = await loadReport(req, res);
+    if (!row) return;
+    const names = JSON.parse(row.file_names || '[]');
+    if (!names.length) return res.status(404).json({ success: false, error: 'Report not found.' });
+    if (Object.keys(toJson(row).summary).length) return res.json({ success: true, report: toJson(row) }); // already has one
+    const cap = await db.request().input('uid', c.uid).input('role', c.role)
+      .query(`SELECT COUNT(*) AS n FROM medical_reports
+              WHERE uploaded_by_id = @uid AND uploaded_by_role = @role AND created_at >= CAST(GETDATE() AS date)
+                AND (input_tokens IS NOT NULL OR summary <> '{}')`);
+    const limit = c.patient ? ai.DAILY_LIMIT.patient : ai.DAILY_LIMIT.staff;
+    if (Number(cap.recordset[0]?.n) >= limit) {
+      return res.status(429).json({ success: false, error: `Daily limit of ${limit} report summaries reached. Try again tomorrow.` });
+    }
+    const doctorId = c.patient ? row.doctor_id : c.doctorId;
+    const no = await credits.denial(doctorId);
+    if (no) return res.status(no.status).json({ success: false, code: no.code, error: no.error });
+    let out;
+    try {
+      out = await ai.summarizeReport(names.map((n) => ({ path: path.join(REPORTS_DIR, n), realType: MIME_OF[path.extname(n)] })), c.patient ? 'patient' : 'doctor');
+    } catch (err) {
+      if (err instanceof ai.AiError) return res.status(err.status).json({ success: false, error: err.message });
+      throw err;
+    }
+    await credits.spend(doctorId, 'report_summary', out.usage);
+    await db.request().input('id', row.report_id).input('s', JSON.stringify(out.summary))
+      .input('i', out.usage.input_tokens).input('o', out.usage.output_tokens)
+      .query('UPDATE medical_reports SET summary = @s, input_tokens = @i, output_tokens = @o WHERE report_id = @id');
+    const updated = await loadReport(req, res);
+    if (updated) res.json({ success: true, report: toJson(updated) });
+  } catch (err) { fail(res, 'summarize report')(err); }
 });
 
 // ── GET /reports/unassigned — the doctor's inbox.

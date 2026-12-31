@@ -31,7 +31,19 @@ router.get('/getClinicsForDoctor/:doctor_id', async (req, res) => {
 			.input('operation', 'GetDoctorClinics')
 			.input('doctor_id', parseInt(doctor_id))
 			.run(doctorsSql);
-		return res.json(result.recordset);
+		// A receptionist sees only the clinics the doctor put them in (migration 044). This route is
+		// open, so the app's token (when sent) says who is asking; nobody listed yet sees all, as before.
+		let rows = result.recordset;
+		try {
+			const bearer = String(req.headers.authorization || '').replace(/^Bearer /i, '');
+			const who = bearer ? require('../../middleware/auth').verifyAccessToken(bearer) : null;
+			if (who && Number(who.role_id) === ROLE.RECEPTIONIST) {
+				const mine = await db.request().input('r', Number(who.uid)).query('SELECT clinic_id FROM receptionist_clinic WHERE recep_id = @r');
+				const ids = new Set(mine.recordset.map((m) => String(m.clinic_id)));
+				if (ids.size) rows = rows.filter((c) => ids.has(String(c.clinic_id)));
+			}
+		} catch (_) { /* bad or missing token: same answer as before */ }
+		return res.json(rows);
 	} catch (err) {
 		log.error('getClinicsForDoctor error: ' + err.message);
 		return res.status(500).json({ error: err.message });

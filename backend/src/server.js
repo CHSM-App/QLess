@@ -172,6 +172,12 @@ app.use('/doctor/insert', protect, authorize(ROLE.DOCTOR, ROLE.RECEPTIONIST), do
 app.use('/doctor/index', protect, doctorIndexRouter);
 // Clinic medicine stock: doctor and receptionist manage it together.
 app.use('/doctor/stock', protect, authorize(ROLE.DOCTOR, ROLE.RECEPTIONIST), require('./routes/doctor/stock'));
+app.use('/doctor/appointmentLedger', protect, authorize(ROLE.DOCTOR, ROLE.RECEPTIONIST), require('./routes/doctor/appointmentLedger'));
+app.use('/doctor/payroll', protect, authorize(ROLE.DOCTOR), require('./routes/doctor/payroll'));
+app.use('/doctor/cashbook', protect, authorize(ROLE.DOCTOR), require('./routes/doctor/cashbook'));
+app.use('/doctor/ledgerReports', protect, authorize(ROLE.DOCTOR), require('./routes/doctor/ledgerReports'));
+app.use('/doctor/vendors', protect, authorize(ROLE.DOCTOR), require('./routes/doctor/vendors'));
+app.use('/doctor/patientAccount', protect, authorize(ROLE.DOCTOR, ROLE.RECEPTIONIST), require('./routes/doctor/patientAccount'));
 app.use('/patient/users', protect, patientUsersRouter);
 // Booking, cancelling, family and favorites: patient tokens only. (patient/users
 // lets staff into the few read routes the clinic app needs — see its guard.)

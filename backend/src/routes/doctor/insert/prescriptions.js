@@ -268,6 +268,7 @@ router.post('/insertPrescription', async (req, res) => {
     // means it also works for a prescription saved offline and synced later. A failure here only
     // logs: the prescription is already saved and the payment can be added from its history.
     const paid = Number(req.body.paid_amount);
+    const payMode = ['cash', 'upi', 'card', 'other'].includes(req.body.payment_mode) ? req.body.payment_mode : 'cash';
     if (parseInt(appointment_id) > 0 && Number.isFinite(paid) && paid > 0) {
       try {
         await db.request()
@@ -275,11 +276,12 @@ router.post('/insertPrescription', async (req, res) => {
           .input('patient_id', sql.Int, parseInt(patient_id))
           .input('doctor_id', sql.Int, parseInt(doctor_id))
           .input('amount', paid)
+          .input('mode', payMode)
           .query(`MERGE dbo.appointment_payments AS t
                   USING (SELECT @appointment_id AS appointment_id) AS s ON t.appointment_id = s.appointment_id
-                  WHEN MATCHED THEN UPDATE SET amount = @amount, mode = 'cash', status = 'paid', paid_at = ISNULL(t.paid_at, GETDATE())
+                  WHEN MATCHED THEN UPDATE SET amount = @amount, mode = @mode, status = 'paid', paid_at = ISNULL(t.paid_at, GETDATE())
                   WHEN NOT MATCHED THEN INSERT (appointment_id, patient_id, doctor_id, amount, mode, status, paid_at)
-                       VALUES (@appointment_id, @patient_id, @doctor_id, @amount, 'cash', 'paid', GETDATE());`);
+                       VALUES (@appointment_id, @patient_id, @doctor_id, @amount, @mode, 'paid', GETDATE());`);
       } catch (payErr) {
         log.error(`[insertPrescription] payment of ${prescription_id} not saved: ` + payErr.message);
       }

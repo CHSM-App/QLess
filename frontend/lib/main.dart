@@ -222,6 +222,28 @@ class HealthcareApp extends StatelessWidget {
           labelSmall:     TextStyle(fontSize: 11,   fontWeight: FontWeight.w700),
         ),
         colorScheme: const ColorScheme.light(primary: Color(0xFF26C6B0)),
+        // one look for every date picker (single date and date range): white rounded card, QLess green
+        datePickerTheme: DatePickerThemeData(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          dayStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          weekdayStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF64748B)),
+          dayForegroundColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected)
+              ? Colors.white
+              : st.contains(WidgetState.disabled) ? const Color(0xFFCBD5E1) : const Color(0xFF1A202C)),
+          dayBackgroundColor: WidgetStateProperty.resolveWith(
+              (st) => st.contains(WidgetState.selected) ? const Color(0xFF26C6B0) : null),
+          todayForegroundColor: WidgetStateProperty.resolveWith(
+              (st) => st.contains(WidgetState.selected) ? Colors.white : const Color(0xFF26C6B0)),
+          todayBorder: const BorderSide(color: Color(0xFF26C6B0)),
+          rangeSelectionBackgroundColor: const Color(0x3326C6B0),
+          cancelButtonStyle: TextButton.styleFrom(foregroundColor: const Color(0xFF64748B)),
+          confirmButtonStyle: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF26C6B0),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+        ),
       ),
       themeMode: ThemeMode.light,
       routes: {

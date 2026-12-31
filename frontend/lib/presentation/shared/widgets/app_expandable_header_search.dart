@@ -11,6 +11,8 @@ class AppExpandableHeaderSearch extends StatefulWidget {
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
   final double height;
+  /// Fixed title size; when null it shrinks with the available width.
+  final double? titleFontSize;
   final Color accentColor;
   final Color leadingBackgroundColor;
   final Color titleColor;
@@ -33,6 +35,7 @@ class AppExpandableHeaderSearch extends StatefulWidget {
     this.onChanged,
     this.onSubmitted,
     this.height = 44,
+    this.titleFontSize,
     this.accentColor = const Color(0xFF26C6B0),
     this.leadingBackgroundColor = const Color(0xFFD9F5F1),
     this.titleColor = const Color(0xFF2D3748),
@@ -105,11 +108,11 @@ class _AppExpandableHeaderSearchState
         final showSubtitle = !isNarrow;
         final titleAreaRightPadding = searchButtonSize + (isNarrow ? 6 : 12);
 
-        final titleFontSize = isNarrow
-            ? 13.0
+        final titleFontSize = widget.titleFontSize ?? (isNarrow
+            ? 15.0
             : isMedium
-                ? 14.0
-                : 16.0;
+                ? 16.0
+                : 16.0);
         final subtitleFontSize = isNarrow
             ? 10.0
             : isMedium
@@ -445,7 +448,7 @@ class _SearchSurface extends StatelessWidget {
                     ),
                   ),
                   Expanded(
-                    child: TextField(
+                    child: TextField(textCapitalization: TextCapitalization.sentences, 
                       controller: controller,
                       focusNode: focusNode,
                       onChanged: onChanged,

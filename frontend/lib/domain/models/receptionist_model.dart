@@ -25,6 +25,9 @@ class ReceptionistApiModel {
   final int? doctorId;
   @JsonKey(name: 'doctor_mobile')
   final String? doctorMobile;
+  // every clinic they work in, comma-separated ids (migration 044); clinicId is the home one
+  @JsonKey(name: 'clinic_ids')
+  final String? clinicIds;
 
   const ReceptionistApiModel({
     this.recepId,
@@ -41,7 +44,14 @@ class ReceptionistApiModel {
     this.Token,
     this.doctorId,
     this.doctorMobile,
+    this.clinicIds,
   });
+
+  List<String> get clinicIdList => (clinicIds ?? '')
+      .split(',')
+      .map((e) => e.trim())
+      .where((e) => e.isNotEmpty)
+      .toList();
 
   bool get isActive => activeStatus == 1;
 

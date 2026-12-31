@@ -354,10 +354,10 @@ class _ConsentFormScreenState extends ConsumerState<ConsentFormScreen> {
           content: SizedBox(
             width: 500,
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              TextField(controller: promptCtrl, maxLength: 500, decoration: const InputDecoration(
+              TextField(textCapitalization: TextCapitalization.sentences, controller: promptCtrl, maxLength: 500, decoration: const InputDecoration(
                   labelText: 'Your instruction for AI (optional)',
                   helperText: 'e.g. add a point about dental implants, keep it short')),
-              Flexible(child: TextField(controller: ctrl, maxLines: 12, decoration: const InputDecoration(
+              Flexible(child: TextField(textCapitalization: TextCapitalization.sentences, controller: ctrl, maxLines: 12, decoration: const InputDecoration(
                   helperText: 'One point per paragraph (blank line between points). Empty = default text.'))),
             ]),
           ),

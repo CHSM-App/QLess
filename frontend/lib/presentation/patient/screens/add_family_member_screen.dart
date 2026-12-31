@@ -636,7 +636,7 @@ class _AddFamilyMemberScreenState
     }).toList(),
   );
 
-  Widget _dobField() => TextFormField(
+  Widget _dobField() => TextFormField(textCapitalization: TextCapitalization.sentences, 
     controller: _dobCtrl,
     readOnly: true,
     onTap: _pickDate,

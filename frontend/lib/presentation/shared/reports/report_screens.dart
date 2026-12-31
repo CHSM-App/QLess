@@ -123,6 +123,24 @@ class _ReportCaptureScreenState extends ConsumerState<ReportCaptureScreen> {
     if (path != null) setState(() { _photos.clear(); _pdf = File(path); });
   }
 
+  /// Save only: the pages are stored with the patient, no AI. The summary can be asked for from the report later.
+  Future<void> _save() async {
+    setState(() => _busy = true);
+    try {
+      await ref.read(reportsApiProvider).upload(
+            _pdf != null ? [_pdf!] : _photos,
+            patientId: widget.patientId,
+            userType: widget.userType,
+            prescriptionId: widget.prescriptionId,
+          );
+      if (!mounted) return;
+      _snack(context, 'Report saved.');
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) { setState(() => _busy = false); _snack(context, reportErrorText(e)); }
+    }
+  }
+
   Future<void> _summarize() async {
     if (!await _ensureConsent(context)) return;
     setState(() => _busy = true);
@@ -148,7 +166,7 @@ class _ReportCaptureScreenState extends ConsumerState<ReportCaptureScreen> {
     final full = _photos.length >= _maxPhotos;
     return Scaffold(
       backgroundColor: _bg,
-      appBar: _appBar('AI Report Summary'),
+      appBar: _appBar('Upload report'),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         if (widget.patientName != null)
           Padding(
@@ -204,15 +222,21 @@ class _ReportCaptureScreenState extends ConsumerState<ReportCaptureScreen> {
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: _primary, minimumSize: const Size.fromHeight(48)),
-            onPressed: _hasInput && !_busy ? _summarize : null,
-            icon: _busy
-                ? const SizedBox(width: 18, height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                : const Icon(Icons.auto_awesome),
-            label: Text(_busy ? 'Reading report…' : 'Summarize'),
-          ),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: _primary, minimumSize: const Size.fromHeight(48)),
+              onPressed: _hasInput && !_busy ? _save : null,
+              icon: _busy
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.save_outlined),
+              label: Text(_busy ? 'Please wait…' : 'Save report'),
+            ),
+            TextButton.icon(
+              onPressed: _hasInput && !_busy ? _summarize : null,
+              icon: const Icon(Icons.auto_awesome, size: 18),
+              label: const Text('Save + AI summary'),
+            ),
+          ]),
         ),
       ),
     );
@@ -280,6 +304,19 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
     }
   }
 
+  Future<void> _summarizeSaved() async {
+    if (!await _ensureConsent(context)) return;
+    setState(() => _busy = true);
+    try {
+      final updated = await ref.read(reportsApiProvider).summarizeSaved(_report.id);
+      if (mounted) setState(() => _report = updated);
+    } catch (e) {
+      if (mounted) _snack(context, reportErrorText(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _assign() async {
     final updated = await showModalBottomSheet<MedicalReport>(
       context: context,
@@ -328,7 +365,7 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
         backgroundColor: Colors.white,
         foregroundColor: _text,
         elevation: 0,
-        title: Text(r.reportType.isEmpty ? 'Report summary' : r.reportType,
+        title: Text(r.reportType.isEmpty ? (r.hasSummary ? 'Report summary' : 'Report') : r.reportType,
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
         actions: [
           if (canDelete)
@@ -336,7 +373,29 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
         ],
       ),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        ReportSummaryView(report: r),
+        if (r.hasSummary)
+          ReportSummaryView(report: r)
+        else
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('No AI summary yet', style: TextStyle(fontWeight: FontWeight.w700, color: _text)),
+              const SizedBox(height: 4),
+              const Text('The report is saved. Create a summary only if you want one.', style: TextStyle(color: _textSub, fontSize: 13)),
+              if (canDelete) ...[
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: _primary),
+                  onPressed: _busy ? null : _summarizeSaved,
+                  icon: _busy
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Icon(Icons.auto_awesome, size: 18),
+                  label: Text(_busy ? 'Reading report…' : 'Create AI summary'),
+                ),
+              ],
+            ]),
+          ),
         const SizedBox(height: 16),
         const Text('Original pages', style: TextStyle(fontWeight: FontWeight.w700, color: _text)),
         const SizedBox(height: 8),
@@ -645,7 +704,7 @@ class _AssignReportSheetState extends ConsumerState<AssignReportSheet> {
   Widget _patientStep() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('Assign to patient', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
         const SizedBox(height: 10),
-        TextField(
+        TextField(textCapitalization: TextCapitalization.words, 
           controller: _search,
           decoration: InputDecoration(
             hintText: 'Search by name or mobile',

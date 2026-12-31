@@ -339,7 +339,13 @@ router.get('/fetchReceptionistList/:doctor_id', async (req, res) => {
       result.recordset?.length || 0
     );
 
-    res.status(200).json(result.recordset);
+    // clinic_ids = every clinic the receptionist works in (migration 044), comma-separated
+    const links = await db.request().input('d', doctor_id).query(
+      `SELECT rc.recep_id, rc.clinic_id FROM receptionist_clinic rc
+       JOIN receptionist r ON r.recep_id = rc.recep_id WHERE r.doctor_id = @d`);
+    const byRecep = new Map();
+    for (const l of links.recordset) byRecep.set(l.recep_id, [...(byRecep.get(l.recep_id) || []), l.clinic_id]);
+    res.status(200).json(result.recordset.map((r) => ({ ...r, clinic_ids: (byRecep.get(r.recep_id) || []).join(',') })));
 
   } catch (error) {
     log.error('[ReceptionistDebug] fetchReceptionistList error: ' + error.message);

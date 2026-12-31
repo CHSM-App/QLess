@@ -22,6 +22,31 @@ const {
 
 //  RECEPTIONIST — CREATE / UPDATE  (same pattern as /patient)
 // ════════════════════════════════════════════════════════════════════
+// Replaces the receptionist's clinic list. Every id must be one of this doctor's clinics and at
+// least one is needed. The first id becomes the home clinic when the old home is not in the list.
+// checkClinics runs BEFORE the receptionist is saved, so a bad list saves nothing.
+async function checkClinics(doctorId, raw) {
+	const ids = [...new Set(String(raw).split(',').map((x) => x.trim()).filter(Boolean))];
+	if (!ids.length) return { error: 'Select at least one clinic.' };
+	const own = await db.request().input('d', doctorId).query(
+		'SELECT clinic_id FROM clinics WHERE doctor_id = @d UNION SELECT clinic_id FROM doctor_login WHERE doctor_id = @d');
+	const mine = new Set(own.recordset.map((r) => String(r.clinic_id)));
+	if (!ids.every((id) => mine.has(id))) return { error: 'One of the clinics is not yours.' };
+	return { ids };
+}
+
+async function syncClinics(recepId, ids) {
+	// one batch: all of it or none of it
+	const q = db.request().input('r', recepId);
+	const rows = ids.map((id, i) => { q.input('c' + i, id); return '(@r, @c' + i + ')'; });
+	await q.query(`SET XACT_ABORT ON; BEGIN TRAN;
+		DELETE FROM receptionist_clinic WHERE recep_id = @r;
+		INSERT INTO receptionist_clinic (recep_id, clinic_id) VALUES ${rows.join(', ')};
+		UPDATE receptionist SET clinic_id = @c0 WHERE recep_id = @r
+		  AND (clinic_id IS NULL OR clinic_id NOT IN (SELECT clinic_id FROM receptionist_clinic WHERE recep_id = @r));
+		COMMIT;`);
+}
+
 router.post('/receptionist', auth, authorize(ROLE.DOCTOR, ROLE.RECEPTIONIST), uploadHandler(upload.single("image")), ownStaff.check, async (req, res) => {
 	try {
 		if (!(await verifyImageFiles(req, res))) return;
@@ -63,6 +88,12 @@ router.post('/receptionist', auth, authorize(ROLE.DOCTOR, ROLE.RECEPTIONIST), up
 		const parsedRecepId = recep_id ? parseInt(recep_id) : null;
 		const parsedGenderId = gender_id ? parseInt(gender_id) : null;
 		const parsedDoctorId = doctor_id ? parseInt(doctor_id) : null;
+		let clinicIds = null;
+		if (Number(req.user.role_id) === ROLE.DOCTOR && req.body.clinic_ids !== undefined) {
+			const c = await checkClinics(Number(req.user.uid), req.body.clinic_ids);
+			if (c.error) { await cleanupFiles(req).catch(() => { }); return res.status(400).json({ success: false, message: c.error }); }
+			clinicIds = c.ids;
+		}
 		const operation = parsedRecepId && parsedRecepId > 0 ? 'Update' : 'Insert';
 
 		const request = db.request();
@@ -89,6 +120,9 @@ router.post('/receptionist', auth, authorize(ROLE.DOCTOR, ROLE.RECEPTIONIST), up
 		}
 
 		const returnedRecepId = row.recep_id || recep_id;
+
+		// Doctor only: the clinics this receptionist works in (migration 044), comma-separated ids.
+		if (clinicIds) await syncClinics(returnedRecepId, clinicIds);
 		let imageUrl = null;
 
 		if (req.file) {

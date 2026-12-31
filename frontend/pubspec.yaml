@@ -73,6 +73,7 @@ dependencies:
 
   # PDF generation (prescription printout — print_prescription_screen.dart)
   printing: ^5.12.0
+  archive: ^3.6.1 # xlsx export (stock_ledger_screen.dart)
   pdf: ^3.10.7
 
   image_picker: ^1.1.2         # For camera and gallery

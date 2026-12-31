@@ -281,7 +281,27 @@ class _PatientPrescriptionPdfScreenState
         // A dentist's notes: the case sheet as labelled rows, this visit's details as a table below.
         if (rx.clinicalNotes?.isNotEmpty == true) ...[
           for (final n in [splitClinicalNotes(rx.clinicalNotes!)]) ...[
-            for (final (label, value) in n.caseSheet) labeledRow(label, value),
+            // Case sheet: history and findings as rows, the plan as a table with Fee / Paid / Due per procedure.
+            for (final (label, value) in n.caseSheet)
+              if (label == 'Treatment plan' && planRows(value) != null) ...[
+                pw.SizedBox(height: 6),
+                pw.Text('Treatment plan', style: s(bold: true, size: 10)),
+                pw.SizedBox(height: 4),
+                pw.Table(
+                  border: pw.TableBorder.all(color: PdfColors.black, width: 0.5),
+                  columnWidths: {0: const pw.FlexColumnWidth(1), 1: const pw.FlexColumnWidth(3.6), 2: const pw.FlexColumnWidth(1.6), 3: const pw.FlexColumnWidth(1.3), 4: const pw.FlexColumnWidth(1.2), 5: const pw.FlexColumnWidth(1.2)},
+                  children: [
+                    pw.TableRow(
+                      decoration: const pw.BoxDecoration(color: PdfColors.grey300),
+                      children: [for (final h in const ['Tooth', 'Procedure', 'Status', 'Fee ₹', 'Paid ₹', 'Due ₹']) pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 5), child: pw.Text(h, style: s(bold: true, size: 8)))],
+                    ),
+                    for (final r in planRows(value)!)
+                      pw.TableRow(children: [for (final c in [r.$1, r.$2, r.$7 ? '${r.$3} (today)' : r.$3, planMoney(num.parse(r.$4)), planMoney(num.parse(r.$5)), planMoney(planDue(r))]) pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 5), child: pw.Text(c, style: s(size: 8)))]),
+                  ],
+                ),
+                pw.SizedBox(height: 6),
+              ]
+              else labeledRow(label, value),
             if (n.other.isNotEmpty) labeledRow('Instructions', n.other),
             if (n.visit.isNotEmpty) ...[
               pw.SizedBox(height: 8),
@@ -332,13 +352,13 @@ class _PatientPrescriptionPdfScreenState
         ],
 
         if (rx.investigation?.isNotEmpty == true) ...[
-          labeledRow('Investigation', rx.investigation!),
+          labeledRow(rx.clinicalNotes != null && splitClinicalNotes(rx.clinicalNotes!).isDental ? 'External findings' : 'Investigation', rx.investigation!),
           pw.SizedBox(height: 6),
         ],
 
         // Advice
         if (rx.advice?.isNotEmpty == true) ...[
-          labeledRow("Doctor's Advice", rx.advice!),
+          labeledRow(rx.clinicalNotes != null && splitClinicalNotes(rx.clinicalNotes!).isDental ? 'Advice to patient' : "Doctor's Advice", rx.advice!),
           pw.SizedBox(height: 6),
         ],
 

@@ -227,7 +227,7 @@ class _LocationSheetState extends State<_LocationSheet> {
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: kBorder),
                 ),
-                child: TextField(
+                child: TextField(textCapitalization: TextCapitalization.sentences, 
                   controller: _ctrl,
                   focusNode: _focus,
                   textInputAction: TextInputAction.done,

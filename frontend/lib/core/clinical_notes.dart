@@ -50,3 +50,27 @@ SplitNotes splitClinicalNotes(String notes) {
   }
   return SplitNotes(visit, caseSheet, other.join('\n'));
 }
+
+/// "26 Root canal treatment (Ongoing) 4000 paid 100; 16 Composite filling (Planned) 1000" →
+/// (tooth, procedure, status, fee, paid, today, worked) rows; "worked" = done in that visit (written as a trailing "worked"). "paid" (total received so far) and "today" (received in that
+/// visit) are optional: older visits do not have them.
+/// Null when any part is not in that form (an older visit's free text): the caller prints it as plain text.
+typedef PlanRow = (String, String, String, String, String, String, bool);
+
+List<PlanRow>? planRows(String plan) {
+  final re = RegExp(r'^(\d{2}|All) (.+) \((Planned|Ongoing|Done)\) (-?\d+(?:\.\d+)?)(?: paid (\d+(?:\.\d+)?))?(?: today (\d+(?:\.\d+)?))?( worked)?$');
+  final rows = <PlanRow>[];
+  for (final part in plan.split(';')) {
+    final m = re.firstMatch(part.trim());
+    if (m == null) return null;
+    rows.add((m[1]!, m[2]!, m[3]!, m[4]!, m[5] ?? '0', m[6] ?? '0', m[7] != null));
+  }
+  return rows.isEmpty ? null : rows;
+}
+
+/// "4000.0" → "4000"; the amount left to pay on one plan row (never below 0).
+String planMoney(num n) => n % 1 == 0 ? n.toInt().toString() : n.toStringAsFixed(2);
+num planDue(PlanRow r) {
+  final d = (num.tryParse(r.$4) ?? 0) - (num.tryParse(r.$5) ?? 0);
+  return d < 0 ? 0 : d;
+}

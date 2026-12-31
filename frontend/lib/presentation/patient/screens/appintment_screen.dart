@@ -2964,7 +2964,7 @@ Future<AppointmentReviewInput?> showAppointmentReviewDialog(
 
                       const SizedBox(height: 14),
 
-                      TextField(
+                      TextField(textCapitalization: TextCapitalization.sentences, 
                         controller: commentCtrl,
                         maxLines: 3,
                         minLines: 3,

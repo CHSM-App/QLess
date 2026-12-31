@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qless/core/network/dio_provider.dart';
+import 'package:qless/core/clinical_notes.dart' show PlanRow, planDue, planMoney, planRows;
 import 'package:qless/presentation/doctor/widgets/dental_visit_table.dart' show dueOf;
 
 const _kTeal = Color(0xFF2BB5A0);
@@ -40,7 +41,7 @@ class PaymentSectionState extends ConsumerState<PaymentSection>
     if (p != null) {
       final a = p['amount'] as num;
       if (widget.total == null) _amountCtrl.text = _rs(a);
-      _mode = p['mode'] == 'upi' ? 'upi' : 'cash';
+      _mode = const ['cash', 'upi', 'card', 'other'].contains(p['mode']) ? '${p['mode']}' : 'cash';
       _status = p['status'] as String?;
     }
   }
@@ -147,6 +148,20 @@ class PaymentSectionState extends ConsumerState<PaymentSection>
             border: OutlineInputBorder(),
           ),
         ),
+        const SizedBox(height: 10),
+        // How the patient paid: shows in the clinic cashbook (cash / UPI / card).
+        DropdownButtonFormField<String>(
+          initialValue: _mode,
+          isDense: true,
+          decoration: const InputDecoration(labelText: 'Payment mode', isDense: true, border: OutlineInputBorder()),
+          items: const [
+            DropdownMenuItem(value: 'cash', child: Text('Cash')),
+            DropdownMenuItem(value: 'upi', child: Text('UPI')),
+            DropdownMenuItem(value: 'card', child: Text('Card')),
+            DropdownMenuItem(value: 'other', child: Text('Other')),
+          ],
+          onChanged: (v) => setState(() => _mode = v ?? 'cash'),
+        ),
         if (widget.total == null) ...[
         const SizedBox(height: 12),
         Text.rich(TextSpan(style: const TextStyle(fontSize: 12, color: Colors.black54), children: [
@@ -177,7 +192,10 @@ class PaymentSummary extends ConsumerStatefulWidget {
   /// form edits what was paid; blank = only the recorded payment.
   final String total;
   final VoidCallback? onSaved;
-  const PaymentSummary({super.key, required this.appointmentId, this.total = '', this.onSaved});
+  /// The visit's saved "Treatment plan" line. When it carries the per-procedure paid amounts, the line shows the
+  /// whole plan (Plan total / Paid so far / Balance) and this visit's payment below it.
+  final String plan;
+  const PaymentSummary({super.key, required this.appointmentId, this.total = '', this.onSaved, this.plan = ''});
 
   @override
   ConsumerState<PaymentSummary> createState() => _PaymentSummaryState();
@@ -195,6 +213,83 @@ class _PaymentSummaryState extends ConsumerState<PaymentSummary> {
   }
 
   /// Add (none yet) or edit (e.g. Pending -> Paid) from the saved prescription.
+  /// Money received now for ONE procedure of this (already completed) visit: pick the treatment, the amount and
+  /// the mode. The server adds it to that procedure's paid, to this visit's text and to this visit's payment.
+  Future<void> _openPlanPayment(List<PlanRow> rows) async {
+    final open = rows.where((r) => planDue(r) > 0).toList();
+    if (open.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Every procedure in this plan is fully paid.')));
+      return;
+    }
+    var pick = 0;
+    var mode = 'cash';
+    String? error;
+    final amount = TextEditingController();
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Payment received'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const Text('For which treatment?', style: TextStyle(fontSize: 12, color: Colors.black54)),
+              DropdownButtonFormField<int>(
+                isExpanded: true,
+                initialValue: pick,
+                items: [for (final (i, r) in open.indexed) DropdownMenuItem(value: i, child: Text('${r.$1} ${r.$2} · due ₹${planMoney(planDue(r))}', overflow: TextOverflow.ellipsis))],
+                onChanged: (v) => setD(() => pick = v ?? 0),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: amount,
+                autofocus: true,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+                decoration: const InputDecoration(labelText: 'Amount received ₹'),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: mode,
+                decoration: const InputDecoration(labelText: 'Mode'),
+                items: [for (final m in ['cash', 'upi', 'card', 'other']) DropdownMenuItem(value: m, child: Text(m))],
+                onChanged: (v) => setD(() => mode = v ?? 'cash'),
+              ),
+              if (error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(error!, style: const TextStyle(color: Colors.red, fontSize: 12))),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: _kTeal, foregroundColor: Colors.white),
+              onPressed: () async {
+                final a = double.tryParse(amount.text.trim());
+                final r = open[pick];
+                if (a == null || a <= 0) { setD(() => error = 'Enter the amount.'); return; }
+                if (a > planDue(r)) { setD(() => error = 'More than the ₹${planMoney(planDue(r))} due on this treatment.'); return; }
+                try {
+                  await ref.read(dioProvider).value!.post('doctor/insert/planPayment', data: {
+                    'appointment_id': widget.appointmentId, 'tooth': r.$1, 'procedure': r.$2, 'amount': a, 'mode': mode,
+                  });
+                  if (ctx.mounted) Navigator.pop(ctx, true);
+                } on DioException catch (e) {
+                  setD(() => error = (e.response?.data is Map ? e.response!.data['message'] : null)?.toString() ?? 'Could not save. Check the internet and try again.');
+                } catch (_) {
+                  setD(() => error = 'Could not save. Check the internet and try again.');
+                }
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    // not disposed here: the dialog is still animating out and its TextField uses it; nothing holds on to it after that
+    if (saved == true) {
+      await _load();
+      widget.onSaved?.call();
+    }
+  }
+
   Future<void> _openForm() async {
     String? error;
     final saved = await showDialog<bool>(
@@ -263,6 +358,10 @@ class _PaymentSummaryState extends ConsumerState<PaymentSummary> {
             Text('₹$value', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
           ]),
         );
+    final rows = widget.plan.contains(' paid ') ? planRows(widget.plan) : null; // old visits have no per-procedure paid
+    final planTotal = rows?.fold<num>(0, (s, r) => s + (num.tryParse(r.$4) ?? 0)) ?? 0;
+    final planPaid = rows?.fold<num>(0, (s, r) => s + (num.tryParse(r.$5) ?? 0)) ?? 0;
+    final thisVisit = paid.toStringAsFixed(paid % 1 == 0 ? 0 : 2);
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
       decoration: BoxDecoration(
@@ -270,7 +369,23 @@ class _PaymentSummaryState extends ConsumerState<PaymentSummary> {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
-      child: Row(children: [
+      child: rows != null
+          ? Row(children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  cell('Treatment plan', planMoney(planTotal)),
+                  cell('Paid so far', planMoney(planPaid)),
+                  cell('Balance', planMoney(planTotal - planPaid)),
+                ]),
+                const SizedBox(height: 6),
+                Text('Received in this visit: ₹$thisVisit', style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                // which treatment it was for
+                for (final r in rows.where((r) => (num.tryParse(r.$6) ?? 0) > 0))
+                  Text('₹${planMoney(num.parse(r.$6))} → ${r.$1} ${r.$2}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF0F7B6C))),
+              ])),
+              TextButton.icon(onPressed: () => _openPlanPayment(rows), icon: const Icon(Icons.add, size: 18), label: const Text('Payment')),
+            ])
+          : Row(children: [
         cell('Amount', widget.total),
         cell('Paid', paid.toStringAsFixed(paid % 1 == 0 ? 0 : 2)),
         cell('Due', dueOf(widget.total, paid)),

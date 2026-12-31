@@ -2015,7 +2015,7 @@ class _QueueCard extends StatelessWidget {
               ),
             ]),
             const SizedBox(height: 10),
-            TextField(
+            TextField(textCapitalization: TextCapitalization.sentences, 
               controller: symptomsController,
               maxLines:   3,
               maxLength:  300,
@@ -2422,7 +2422,7 @@ class _SymptomsField extends StatelessWidget {
             ),
           ]),
           const SizedBox(height: 10),
-          TextField(
+          TextField(textCapitalization: TextCapitalization.sentences, 
             controller: controller,
             maxLines:   3,
             maxLength:  300,

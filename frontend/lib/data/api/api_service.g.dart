@@ -2686,6 +2686,7 @@ class _ApiService implements ApiService {
     String? clinicId,
     MultipartFile? image,
     int? doctorId,
+    String? clinicIds,
   ) async {
     final _extra = <String, dynamic>{};
     final queryParameters = <String, dynamic>{};
@@ -2712,6 +2713,9 @@ class _ApiService implements ApiService {
     }
     if (doctorId != null) {
       _data.fields.add(MapEntry('doctor_id', doctorId.toString()));
+    }
+    if (clinicIds != null) {
+      _data.fields.add(MapEntry('clinic_ids', clinicIds));
     }
     final _options = _setStreamType<dynamic>(
       Options(

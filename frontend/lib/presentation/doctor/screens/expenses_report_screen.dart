@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:qless/presentation/doctor/screens/ledger_table_style.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:qless/core/network/dio_provider.dart';
@@ -125,7 +126,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen> {
         _kind = _Kind.dates;
         _range = DateTimeRange(start: d, end: d);
       case 'range':
-        final r = await showDateRangePicker(
+        final r = await pickDateRange(
             context: context,
             initialDateRange: _range,
             firstDate: DateTime(2020),

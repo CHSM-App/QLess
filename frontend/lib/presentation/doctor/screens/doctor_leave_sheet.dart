@@ -125,7 +125,7 @@ class _DoctorLeaveSheetState extends ConsumerState<_DoctorLeaveSheet> {
                   color: _kTextPrimary),
             ),
             const SizedBox(height: 12),
-            TextField(
+            TextField(textCapitalization: TextCapitalization.sentences, 
               controller: reasonCtrl,
               maxLength: 200,
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF1A1D2E)),

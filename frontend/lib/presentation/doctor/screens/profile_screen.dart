@@ -18,7 +18,7 @@ import 'package:qless/presentation/doctor/screens/doctor_edit_screen.dart';
 import 'package:qless/presentation/doctor/screens/doctor_help_center_screen.dart';
 import 'package:qless/domain/models/receptionist_model.dart';
 import 'package:qless/presentation/doctor/screens/my_clinics_page.dart';
-import 'package:qless/presentation/doctor/screens/expenses_screen.dart';
+import 'package:qless/presentation/doctor/screens/ledgers_screen.dart';
 import 'package:qless/presentation/doctor/screens/receptionist_screen.dart';
 import 'package:qless/presentation/doctor/view_models/doctor_login_viewmodel.dart';
 import 'package:qless/presentation/shared/screens/continue_as.dart';
@@ -996,13 +996,27 @@ class _DoctorSettingsPageState extends ConsumerState<DoctorSettingsPage> {
                   context,
                   MaterialPageRoute(builder: (_) => const MyClinicsPage()),
                 )),
-      if (!isReceptionist)
-        _Item(Icons.account_balance_wallet_outlined, 'Expenses',
-            'Clinic expenses',
-            onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const ExpensesScreen()),
-                )),
+//      if (!isReceptionist)
+//        _Item(Icons.account_balance_wallet_outlined, 'Accounts',
+//            'Expenses, staff salary & advance',
+//            onTap: () => Navigator.push(
+//                  context,
+//                  MaterialPageRoute(builder: (_) => const AccountsScreen()),
+//                )),
+//      if (!isReceptionist)
+//        _Item(Icons.menu_book_outlined, 'Ledgers',
+//            'Cashbook, bank book, patients, stock and more',
+//            onTap: () => Navigator.push(
+//                  context,
+//                  MaterialPageRoute(builder: (_) => const LedgersScreen()),
+//                )),
+//      if (!isReceptionist)
+//        _Item(Icons.bar_chart_rounded, 'Reports',
+//            'Collection, profit & loss, expenses',
+//            onTap: () => Navigator.push(
+//                  context,
+//                  MaterialPageRoute(builder: (_) => const ReportsScreen()),
+//                )),
       if (!isReceptionist)
         _Item(Icons.people_outline_rounded, 'Receptionists',
             'Manage clinic staff access',

@@ -260,11 +260,16 @@ class PrescriptionModel {
   @JsonKey(name: 'paid_amount')
   final double? paidAmount;
 
+  /// How the "Paid" amount was paid: cash, upi, card or other.
+  @JsonKey(name: 'payment_mode')
+  final String? paymentMode;
+
   // List of medicines — sent together in one request
   final List<PrescriptionMedicineModel>? medicines;
 
   const PrescriptionModel({
     this.paidAmount,
+    this.paymentMode,
     this.doctorName,
     this.qualification,
     this.experience,

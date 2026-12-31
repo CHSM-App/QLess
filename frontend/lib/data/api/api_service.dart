@@ -554,6 +554,7 @@ Future<AppointmentResponseModel> queuePauseEmergency(
     @Part(name: "clinic_id")  String?        clinicId,
     @Part(name: "image")      MultipartFile? image,
     @Part(name: "doctor_id")  int?           doctorId,
+    @Part(name: "clinic_ids") String?        clinicIds,
   );
 
   @DELETE("doctor/index/deletereceptionist/{recep_id}")

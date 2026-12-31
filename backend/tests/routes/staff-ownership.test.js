@@ -107,7 +107,16 @@ test('fetchReceptionistList works (regression: it once called an undefined logge
   mockDb.respond = () => [{ recep_id: 7, name: 'Meera' }];
   const res = await request(app).get('/doctor/users/fetchReceptionistList/1').set(doctor1());
   expect(res.status).toBe(200);
-  expect(res.body).toEqual([{ recep_id: 7, name: 'Meera' }]);
+  expect(res.body).toEqual([{ recep_id: 7, name: 'Meera', clinic_ids: '' }]); // clinic_ids: migration 044
+});
+
+test('saving a receptionist with a clinic that is not the doctor\'s saves nothing', async () => {
+  mockDb.respond = () => [{ clinic_id: 'CL001' }]; // the doctor's only clinic
+  const res = await request(app).post('/login/receptionist').set(doctor1())
+    .field('name', 'Meera').field('mobile_no', '9000000001').field('doctor_id', '1').field('clinic_ids', 'CL999');
+  expect(res.status).toBe(400);
+  expect(res.body.message).toMatch(/not yours/);
+  expect(JSON.stringify(mockDb.calls)).not.toMatch(/receptionist/i); // the insert never ran
 });
 
 test('Content-Security-Policy: no inline scripts, page scripts served from /static', async () => {

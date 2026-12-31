@@ -4,6 +4,7 @@ const express = require('express');
 const appointments = require('./appointments');
 
 require('./reminders'); // registers the cron jobs
+require('./stockExpiry'); // daily medicine-expiry push
 
 const router = express.Router();
 const ownStaff = require('../../../middleware/ownStaff');
@@ -15,6 +16,7 @@ router.use(require('./notifications'));
 router.use(require('./prescriptions'));
 router.use(require('./photos'));
 router.use(require('./payments'));
+router.use(require('./dentalCase'));
 router.use(require('./expenses'));
 router.use(require('./schedule'));
 router.use(require('./leave'));

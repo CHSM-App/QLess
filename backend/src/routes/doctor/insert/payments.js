@@ -56,6 +56,79 @@ router.post('/appointmentPayment', async (req, res) => {
   }
 });
 
+// A dentist's money received for ONE procedure of a visit that is already completed (the "+ Payment" on the
+// finished prescription). Three things change together or not at all: the procedure's paid in the open plan, the
+// "paid / today" figures on that visit's saved Treatment plan line, and the visit's payment (amount is added).
+// Visits later than this one keep the text they were saved with.
+const PLAN_ROW = /^(\d{2}|All) (.+) \((Planned|Ongoing|Done)\) (-?\d+(?:\.\d+)?)(?: paid (\d+(?:\.\d+)?))?(?: today (\d+(?:\.\d+)?))?( worked)?$/;
+router.post('/planPayment', async (req, res) => {
+  const { appointment_id, tooth, procedure, amount, mode } = req.body;
+  const amt = Number(amount);
+  if (!Number(appointment_id)) return res.status(400).json({ success: false, message: 'appointment_id is required' });
+  if (typeof tooth !== 'string' || typeof procedure !== 'string' || !tooth || !procedure) {
+    return res.status(400).json({ success: false, message: 'tooth and procedure are required' });
+  }
+  if (amount === '' || amount === null || amount === undefined || !Number.isFinite(amt) || amt <= 0) {
+    return res.status(400).json({ success: false, message: 'amount must be more than 0' });
+  }
+  if (!MODES.includes(mode)) return res.status(400).json({ success: false, message: 'mode must be cash, upi, card or other' });
+
+  try {
+    const r = await db.request()
+      .input('appointment_id', Number(appointment_id))
+      .query(`SELECT TOP 1 r.prescription_id, r.clinical_notes, a.patient_id, a.doctor_id, ISNULL(a.user_type, 1) AS user_type
+              FROM dbo.appointments a JOIN dbo.patient_records r ON r.appointment_id = a.appointment_id
+              WHERE a.appointment_id = @appointment_id ORDER BY r.prescription_id DESC`);
+    const rec = r.recordset[0];
+    if (!rec) return res.status(404).json({ success: false, message: 'This visit has no prescription yet' });
+
+    const lines = String(rec.clinical_notes || '').split('\n');
+    const at = lines.findIndex((l) => l.startsWith('Treatment plan:'));
+    if (at < 0) return res.status(404).json({ success: false, message: 'This visit has no treatment plan' });
+    const rows = lines[at].slice('Treatment plan:'.length).split(';').map((x) => PLAN_ROW.exec(x.trim()));
+    if (rows.some((m) => !m)) return res.status(409).json({ success: false, message: 'This visit\'s plan is in an older form: add the payment in the visit instead' });
+    const row = rows.find((m) => m[1] === tooth && m[2] === procedure);
+    if (!row) return res.status(404).json({ success: false, message: 'That procedure is not in this visit\'s plan' });
+
+    const net = Number(row[4]), paid = Number(row[5] || 0), today = Number(row[6] || 0);
+    if (paid + amt > net) return res.status(400).json({ success: false, message: `Paid cannot be more than ${net} for this procedure` });
+    row[5] = String(paid + amt);
+    row[6] = String(today + amt);
+    lines[at] = 'Treatment plan: ' + rows.map((m) => `${m[1]} ${m[2]} (${m[3]}) ${m[4]}${m[5] === undefined ? '' : ` paid ${m[5]}`}${m[6] === undefined ? '' : ` today ${m[6]}`}${m[7] ? ' worked' : ''}`).join('; ');
+
+    await db.request()
+      .input('prescription_id', rec.prescription_id)
+      .input('notes', lines.join('\n'))
+      .input('appointment_id', Number(appointment_id))
+      .input('patient_id', rec.patient_id)
+      .input('doctor_id', rec.doctor_id)
+      .input('user_type', rec.user_type)
+      .input('tooth', tooth)
+      .input('procedure', procedure)
+      .input('amount', amt)
+      .input('mode', mode)
+      .query(`SET XACT_ABORT ON; BEGIN TRAN;
+              UPDATE dbo.patient_records SET clinical_notes = @notes WHERE prescription_id = @prescription_id;
+              -- the procedure in the patient's plan (the open one first, else the latest closed one)
+              UPDATE dbo.treatment_plan_items SET paid = paid + @amount, updated_at = GETDATE()
+              WHERE item_id = (SELECT TOP 1 item_id FROM dbo.treatment_plan_items
+                               WHERE doctor_id = @doctor_id AND patient_id = @patient_id AND user_type = @user_type
+                                 AND tooth = @tooth AND procedure_name = @procedure
+                               ORDER BY closed ASC, item_id DESC);
+              MERGE dbo.appointment_payments AS t
+              USING (SELECT @appointment_id AS appointment_id) AS s ON t.appointment_id = s.appointment_id
+              WHEN MATCHED THEN UPDATE SET amount = CASE WHEN t.status = 'paid' THEN t.amount ELSE 0 END + @amount,
+                   mode = @mode, status = 'paid', paid_at = ISNULL(t.paid_at, GETDATE())
+              WHEN NOT MATCHED THEN INSERT (appointment_id, patient_id, doctor_id, amount, mode, status, paid_at)
+                   VALUES (@appointment_id, @patient_id, @doctor_id, @amount, @mode, 'paid', GETDATE());
+              COMMIT;`);
+    return res.json({ success: true, message: 'Payment saved' });
+  } catch (err) {
+    log.error('planPayment failed: ' + err.message);
+    return res.status(500).json({ success: false, message: 'Could not save payment' });
+  }
+});
+
 // null when no payment was recorded for the visit.
 router.get('/appointmentPayment/:appointment_id', async (req, res) => {
   try {
@@ -135,6 +208,22 @@ router.post('/patientSummary/:patient_id', async (req, res) => {
               WHERE ${mine}
               ORDER BY r.prescription_date DESC, r.prescription_id DESC`);
     if (!r.recordset.length) return res.status(404).json({ success: false, message: 'No past visits to summarise.' });
+
+    // Lab reports attached to a visit ride along with it (their AI summary, abnormal results only).
+    // A new or removed report changes the visit's hash, so only that visit is re-read.
+    const rep = await scope().query(`SELECT r.prescription_id AS id, r.summary FROM dbo.medical_reports r
+                                     WHERE ${mine} AND r.prescription_id IS NOT NULL ORDER BY r.report_id`)
+      .catch((e) => { log.error('patientSummary reports read failed: ' + e.message); return { recordset: [] }; });
+    const reportText = new Map();
+    for (const x of rep.recordset) {
+      let s; try { s = JSON.parse(x.summary || '{}'); } catch { continue; }
+      if (!s.report_type || s.report_type === 'Not a medical report') continue;
+      const abn = (s.key_findings || []).filter((f) => f.flag && f.flag !== 'normal')
+        .map((f) => `${f.test} ${f.value}${f.unit ? ' ' + f.unit : ''} (${f.flag})`).join(', ');
+      const t = `${s.report_type}: ${s.overview || ''}${abn ? ' Abnormal: ' + abn : ''}`.trim();
+      reportText.set(x.id, [reportText.get(x.id), t].filter(Boolean).join(' | '));
+    }
+    r.recordset.forEach((v) => { if (reportText.has(v.id)) v.reports = reportText.get(v.id); });
 
     // Money lines stay out; empty fields are dropped and long ones capped.
     const visits = r.recordset.map(({ id, ...v }) => {

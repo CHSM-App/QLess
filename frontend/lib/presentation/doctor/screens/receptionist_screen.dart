@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:qless/core/network/dio_provider.dart';
 import 'package:qless/core/storage/token_storage.dart';
+import 'package:qless/domain/models/doctor_details.dart';
 import 'package:qless/domain/models/receptionist_model.dart';
 import 'package:qless/presentation/doctor/providers/doctor_view_model_provider.dart';
 import 'package:qless/presentation/shared/widgets/skeleton.dart';
@@ -122,78 +124,101 @@ class _ReceptionistPageState extends ConsumerState<ReceptionistPage> {
     if (result != null) _loadList();
   }
 
+  String _dmy(DateTime d) => '${d.day.toString().padLeft(2, '0')}-${d.month.toString().padLeft(2, '0')}-${d.year}';
+
+  // "Mark as left", as in the hotel app: the last day worked, then they are removed and the last month is
+  // paid pro rata.
   void _confirmDelete(List<ReceptionistApiModel> list, int i) {
     final r = list[i];
-    showDialog(
+    var lastDay = DateTime.now();
+
+    Future<void> markLeft() async {
+      if (r.recepId == null) return;
+      String? error;
+      if (r.clinicId != null && r.clinicId!.isNotEmpty) {
+        try {
+          final dio = await ref.read(dioProvider.future);
+          await dio.post('doctor/payroll/left', data: {
+            'clinic_id': r.clinicId, 'recep_id': r.recepId,
+            'date': '${lastDay.year}-${lastDay.month.toString().padLeft(2, '0')}-${lastDay.day.toString().padLeft(2, '0')}',
+          });
+        } catch (e) {
+          error = 'Could not mark as left: $e';
+        }
+      } else {
+        await ref.read(receptionistLoginViewModelProvider.notifier).deleteReceptionist(r.recepId!);
+        error = ref.read(receptionistLoginViewModelProvider).error;
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error ?? '${r.name ?? 'Receptionist'} marked as left.')));
+      _loadList();
+    }
+
+    const ink = Color(0xFF16212E), muted = Color(0xFF78859A), label = Color(0xFF48566A), line = Color(0xFFDDE3EC);
+    showDialog<void>(
       context: context,
-      builder: (_) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      builder: (dialogCtx) => AlertDialog(
         backgroundColor: Colors.white,
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(
-              width: 48, height: 48,
-              decoration: const BoxDecoration(color: _kRedLight, shape: BoxShape.circle),
-              child: const Icon(Icons.delete_outline_rounded, color: _kError, size: 22),
-            ),
-            const SizedBox(height: 12),
-            const Text('Remove Receptionist?',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _kTextPrimary)),
-            const SizedBox(height: 6),
-            Text('Remove ${r.name ?? ''} from your clinic?',
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 13, color: _kTextSecondary, height: 1.5)),
-            const SizedBox(height: 20),
-            Row(children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => Navigator.pop(context),
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: _kBorder),
-                    foregroundColor: _kTextSecondary,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    padding: const EdgeInsets.symmetric(vertical: 11),
-                  ),
-                  child: const Text('Cancel',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: () async {
-                    Navigator.pop(context);
-                    if (r.recepId == null) return;
-                    await ref
-                        .read(receptionistLoginViewModelProvider.notifier)
-                        .deleteReceptionist(r.recepId!);
-                    final error = ref.read(receptionistLoginViewModelProvider).error;
-                    if (mounted) {
-                      if (error != null) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(error)),
-                        );
-                      } else {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Receptionist removed.')),
-                        );
-                      }
-                      _loadList();
-                    }
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _kError, foregroundColor: Colors.white, elevation: 0,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    padding: const EdgeInsets.symmetric(vertical: 11),
-                  ),
-                  child: const Text('Remove',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                ),
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+        contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+        actionsPadding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
+        title: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            width: 44, height: 44,
+            decoration: BoxDecoration(color: const Color(0xFFFFF4D1), borderRadius: BorderRadius.circular(12)),
+            child: const Icon(Icons.warning_amber_rounded, color: ink),
+          ),
+          const SizedBox(width: 14),
+          Expanded(child: Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Mark ${r.name ?? ''} as left',
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink)),
+              const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Text('Pick their last day. Pay for that month is worked out from it.',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w400, color: muted)),
               ),
             ]),
-          ]),
-        ),
+          )),
+        ]),
+        content: StatefulBuilder(builder: (c, set) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Last day', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: label)),
+          const SizedBox(height: 6),
+          InkWell(
+            onTap: () async {
+              final d = await showDatePicker(context: c, initialDate: lastDay, firstDate: DateTime(2015), lastDate: DateTime.now());
+              if (d != null) set(() => lastDay = d);
+            },
+            child: InputDecorator(
+              decoration: InputDecoration(
+                isDense: true, filled: true, fillColor: Colors.white,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                suffixIcon: const Icon(Icons.calendar_today_outlined, size: 18),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: line)),
+              ),
+              child: Text(_dmy(lastDay)),
+            ),
+          ),
+        ])),
+        actions: [
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(foregroundColor: label, side: const BorderSide(color: line),
+                minimumSize: const Size(0, 44), padding: const EdgeInsets.symmetric(horizontal: 22),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+            onPressed: () => Navigator.pop(dialogCtx), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFFFC107), foregroundColor: ink,
+                minimumSize: const Size(0, 44), padding: const EdgeInsets.symmetric(horizontal: 22),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+            onPressed: () {
+              Navigator.pop(dialogCtx);
+              markLeft();
+            },
+            child: const Text('Save')),
+        ],
       ),
     );
   }
@@ -333,7 +358,8 @@ class _ReceptionistPageState extends ConsumerState<ReceptionistPage> {
     return Container(
       decoration: _cardDec(),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      child: Row(children: [
+      child: Column(children: [
+      Row(children: [
         // Avatar
         Container(
           width: 44, height: 44,
@@ -387,17 +413,25 @@ class _ReceptionistPageState extends ConsumerState<ReceptionistPage> {
             child: const Icon(Icons.edit_outlined, size: 14, color: _kPrimary),
           ),
         ),
-        const SizedBox(width: 6),
-
-        // Delete icon
-        GestureDetector(
-          onTap: () => _confirmDelete(list, i),
-          child: Container(
-            width: 30, height: 30,
-            decoration: BoxDecoration(color: _kRedLight, borderRadius: BorderRadius.circular(8)),
-            child: const Icon(Icons.delete_outline_rounded, size: 14, color: _kError),
+      ]),
+      // Not a delete: asks the last day, then they leave the list and the last month is paid pro rata
+      const SizedBox(height: 8),
+      Align(
+        alignment: Alignment.centerRight,
+        child: OutlinedButton.icon(
+          onPressed: () => _confirmDelete(list, i),
+          icon: const Icon(Icons.logout_rounded, size: 15),
+          label: const Text('Mark as left', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: const Color(0xFF8A5A00),
+            side: const BorderSide(color: Color(0xFFFFC107)),
+            backgroundColor: const Color(0xFFFFF4D1),
+            minimumSize: const Size(0, 34),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           ),
         ),
+      ),
       ]),
     );
   }
@@ -422,7 +456,10 @@ class _AddReceptionistPageState extends ConsumerState<AddReceptionistPage> {
   final _mobileCtrl  = TextEditingController();
   final _emailCtrl   = TextEditingController();
   final _addressCtrl = TextEditingController();
-
+  final _salaryCtrl  = TextEditingController();
+  final _joinCtrl    = TextEditingController(); // 'Joined on', shown as dd-MM-yyyy
+  String? _joinIso, _joinLoaded; // what is picked / what was saved before, as yyyy-MM-dd
+  final Set<String> _clinics = {}; // clinics this person works in (asked only when the doctor has 2+)
   String _gender = 'Female';
   File?  _photo;
   bool   _saving = false;
@@ -444,6 +481,98 @@ class _AddReceptionistPageState extends ConsumerState<AddReceptionistPage> {
       _emailCtrl.text   = e.email   ?? '';
       _addressCtrl.text = e.address ?? '';
       _gender           = _genderRev[e.genderId] ?? 'Female';
+      _clinics.addAll(e.clinicIdList.isNotEmpty ? e.clinicIdList : [if (e.clinicId != null) e.clinicId!]);
+      _loadSalary();
+    } else if (widget.clinicId != null) {
+      _clinics.add(widget.clinicId!); // the clinic chosen on Home is ticked first
+    }
+  }
+
+  List<DoctorDetails> get _allClinics {
+    final seen = <String>{};
+    final list = ref.read(doctorLoginViewModelProvider).clinicsList?.maybeWhen(
+          data: (l) => l, orElse: () => const <DoctorDetails>[]) ?? const <DoctorDetails>[];
+    return [for (final c in list) if (c.clinicId != null && seen.add(c.clinicId!)) c];
+  }
+
+  // The staff list tells which clinic they are in; the payroll sheet holds the current salary.
+  Future<Map<String, dynamic>?> _staffRow() async {
+    final dio = await ref.read(dioProvider.future);
+    final doctorId = ref.read(doctorLoginViewModelProvider).doctorId;
+    final res = await dio.get('doctor/users/fetchReceptionistList/$doctorId');
+    for (final r in (res.data as List)) {
+      final m = Map<String, dynamic>.from(r as Map);
+      if (m['mobile_no']?.toString() == _mobileCtrl.text.trim()) return m;
+    }
+    return null;
+  }
+
+  Future<void> _loadSalary() async {
+    try {
+      final row = await _staffRow();
+      final ids = (row?['clinic_ids']?.toString() ?? '').split(',').where((x) => x.isNotEmpty);
+      if (ids.isNotEmpty && mounted) setState(() { _clinics..clear()..addAll(ids); });
+      final clinic = row?['clinic_id']?.toString();
+      if (clinic == null || clinic.isEmpty) return;
+      final dio = await ref.read(dioProvider.future);
+      final n = DateTime.now();
+      final res = await dio.get('doctor/payroll', queryParameters: {
+        'clinic_id': clinic,
+        'month': '${n.year}-${n.month.toString().padLeft(2, '0')}',
+      });
+      final mine = ((res.data as Map)['staff'] ?? (res.data as Map)['rows'] ?? []) as List;
+      for (final r in mine) {
+        if (r['recep_id'] == row!['recep_id']) {
+          final v = num.tryParse('${r['monthly_salary']}') ?? 0;
+          final j = r['joining_date']?.toString();
+          if (mounted) {
+            setState(() {
+              if (v > 0) _salaryCtrl.text = v.toString().replaceFirst(RegExp(r'\.0+$'), '');
+              if (j != null && j.length == 10) {
+                _joinIso = _joinLoaded = j;
+                _joinCtrl.text = '${j.substring(8)}-${j.substring(5, 7)}-${j.substring(0, 4)}';
+              }
+            });
+          }
+        }
+      }
+    } catch (_) {/* salary is optional; the form still works */}
+  }
+
+  Future<void> _pickJoined() async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: DateTime.tryParse(_joinIso ?? '') ?? DateTime.now(),
+      firstDate: DateTime(2015),
+      lastDate: DateTime.now(),
+    );
+    if (d == null) return;
+    setState(() {
+      _joinIso = '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+      _joinCtrl.text = '${d.day.toString().padLeft(2, '0')}-${d.month.toString().padLeft(2, '0')}-${d.year}';
+    });
+  }
+
+  // Saves the salary after the receptionist exists. Returns a note to show when it could not be saved.
+  Future<String?> _saveSalary() async {
+    final text = _salaryCtrl.text.trim();
+    final joinChanged = _joinIso != _joinLoaded;
+    if (text.isEmpty && !joinChanged) return null;
+    try {
+      final row = await _staffRow();
+      final clinic = row?['clinic_id']?.toString();
+      if (row == null || clinic == null || clinic.isEmpty) {
+        return 'Salary not saved: assign a clinic to this receptionist first, then set it again.';
+      }
+      final dio = await ref.read(dioProvider.future);
+      await dio.put('doctor/payroll/salary', data: {
+        'clinic_id': clinic, 'recep_id': row['recep_id'],
+        if (text.isNotEmpty) 'monthly_salary': num.parse(text),
+        if (joinChanged) 'joining_date': _joinIso ?? '',
+      });
+      return null;
+    } catch (_) {
+      return 'Receptionist saved, but the salary could not be saved. Set it in Ledgers → Staff salary.';
     }
   }
 
@@ -454,6 +583,8 @@ class _AddReceptionistPageState extends ConsumerState<AddReceptionistPage> {
     _mobileCtrl.dispose();
     _emailCtrl.dispose();
     _addressCtrl.dispose();
+    _salaryCtrl.dispose();
+    _joinCtrl.dispose();
     super.dispose();
   }
 
@@ -573,6 +704,30 @@ class _AddReceptionistPageState extends ConsumerState<AddReceptionistPage> {
         ),
       );
 
+  // Which clinics this person works in. Not shown when the doctor has only one clinic.
+  List<Widget> _clinicPicker() {
+    final all = _allClinics;
+    if (all.length < 2) return const [];
+    return [
+      const Align(
+        alignment: Alignment.centerLeft,
+        child: Text('Works in these clinics', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _kTextSecondary)),
+      ),
+      for (final c in all)
+        CheckboxListTile(
+          dense: true, contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading,
+          value: _clinics.contains(c.clinicId),
+          title: Text(c.clinicName ?? c.clinicId!, style: const TextStyle(fontSize: 13)),
+          onChanged: (v) => setState(() => v == true ? _clinics.add(c.clinicId!) : _clinics.remove(c.clinicId)),
+        ),
+      const Padding(
+        padding: EdgeInsets.fromLTRB(4, 0, 4, 0),
+        child: Text('They will only see these clinics when they log in.', style: TextStyle(fontSize: 11, color: _kTextMuted)),
+      ),
+      const SizedBox(height: 12),
+    ];
+  }
+
   // ── Save ─────────────────────────────────────────────────────────────────
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
@@ -612,6 +767,11 @@ class _AddReceptionistPageState extends ConsumerState<AddReceptionistPage> {
       }
     }
 
+    final multi = _allClinics.length > 1;
+    if (multi && _clinics.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Select at least one clinic.'), backgroundColor: _kError));
+      return;
+    }
     setState(() => _saving = true);
 
     final doctorId = ref.read(doctorLoginViewModelProvider).doctorId;
@@ -623,7 +783,10 @@ class _AddReceptionistPageState extends ConsumerState<AddReceptionistPage> {
       email:    _emailCtrl.text.trim(),
       address:  _addressCtrl.text.trim(),
       genderId: _genderMap[_gender] ?? 2,
-      clinicId: null,
+      // New staff join the clinic chosen on Home (salary and stock are per clinic); an edit keeps their clinic.
+      clinicId: _isEdit ? null : widget.clinicId,
+      // sent only when there is a choice; with one clinic a new receptionist just gets it
+      clinicIds: multi ? _clinics.join(',') : (_isEdit ? null : widget.clinicId),
       activeStatus: widget.existing?.activeStatus ?? 1,
       doctorId: doctorId,
     );
@@ -635,6 +798,11 @@ class _AddReceptionistPageState extends ConsumerState<AddReceptionistPage> {
       final error = ref.read(receptionistLoginViewModelProvider).error;
       if (!mounted) return;
       if (error == null) {
+        final note = await _saveSalary();
+        if (!mounted) return;
+        if (note != null) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(note)));
+        }
         Navigator.pop(context, model);
       } else {
         setState(() => _saving = false);
@@ -801,6 +969,30 @@ class _AddReceptionistPageState extends ConsumerState<AddReceptionistPage> {
                         icon: Icons.location_on_outlined, inputType: TextInputType.streetAddress,
                         textCap: TextCapitalization.sentences, maxLines: 2),
                     const SizedBox(height: 12),
+                    _field(ctrl: _salaryCtrl, label: 'Monthly salary (optional)', hint: 'e.g. 15000',
+                        icon: Icons.currency_rupee_rounded, inputType: TextInputType.number,
+                        formatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(7)]),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(4, 6, 4, 0),
+                      child: Text('One salary for this person, even if they work in more than one clinic. '
+                          'Pay it once a month from Ledgers → Staff salary.',
+                          style: TextStyle(fontSize: 11, color: _kTextMuted)),
+                    ),
+                    const SizedBox(height: 12),
+                    GestureDetector(
+                      onTap: _pickJoined,
+                      child: AbsorbPointer(
+                        child: _field(ctrl: _joinCtrl, label: 'Joined on (optional)', hint: 'Pick the first day',
+                            icon: Icons.event_outlined, readOnly: true),
+                      ),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(4, 6, 4, 0),
+                      child: Text('Pay for the month they joined is worked out from this day. Leave empty if they joined long ago.',
+                          style: TextStyle(fontSize: 11, color: _kTextMuted)),
+                    ),
+                    const SizedBox(height: 12),
+                    ..._clinicPicker(),
                     DropdownButtonFormField<String>(
                       initialValue: _gender,
                       decoration: InputDecoration(

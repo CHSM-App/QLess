@@ -35,6 +35,7 @@ class ReceptionistImpl implements ReceptionistRepository {
       recept.clinicId,
       multipartImage,
       recept.doctorId,
+      recept.clinicIds,
     );
   }
 
@@ -104,6 +105,7 @@ class ReceptionistImpl implements ReceptionistRepository {
       recept.clinicId,
       multipartImage,
       recept.doctorId,
+      recept.clinicIds,
     );
   }
 

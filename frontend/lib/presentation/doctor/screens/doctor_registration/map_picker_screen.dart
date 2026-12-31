@@ -149,7 +149,7 @@ class _MapPickerScreenState extends State<_MapPickerScreen> {
                             offset: Offset(0, 4)),
                       ],
                     ),
-                    child: TextField(
+                    child: TextField(textCapitalization: TextCapitalization.sentences, 
                       controller: _searchCtrl,
                       focusNode: _focusNode,
                       onChanged: _onSearchChanged,
