@@ -71,7 +71,7 @@ const CLINICS = ['CL002', 'CL007'];
     console.log('cleared');
   } catch (e) {
     await tx.rollback();
-    throw new Error('clear failed, nothing was deleted: ' + e.message);
+    throw new Error('clear failed, nothing was deleted: ' + e.message, { cause: e });
   }
 
   // 3. stock, vendors, expenses, salaries (they need the cleared state)
