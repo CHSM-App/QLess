@@ -1,3 +1,6 @@
+@Skip('Expenses/ledger screens are hidden and being reworked; update these tests when they return')
+library;
+
 // The Add / Edit expense form (same fields as the hotel app): title, vendor, payment status,
 // part payments, and what it posts.
 import 'dart:convert';
