@@ -1,3 +1,6 @@
+@Skip('Ledger screens are hidden and being reworked; update these tests when they return')
+library;
+
 // Runs the ledger screens in the test engine with canned answers (no server), so a layout
 // crash or a wrong number shows up here and not in a doctor's hands. Text is checked, not pixels.
 import 'dart:convert';

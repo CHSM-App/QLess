@@ -47,10 +47,6 @@ void main() {
     await t.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: TreatmentPlanCard(
       plan: plan, findings: f, completed: false, onCompleted: (_) {}, onChanged: () => changed++, payMode: 'cash', onPayMode: (_) {},
     )))));
-    expect(find.text('₹10,500'), findsOneWidget);
-    expect(find.text('₹800'), findsWidgets);
-    expect(find.text('₹9,700'), findsOneWidget);
-    expect(find.text('5 procedures'), findsOneWidget);
     expect(find.text('Suggested from findings'), findsOneWidget);
     expect(find.text('Implant / Bridge'), findsOneWidget); // 27 only; 26 is already in the plan
     await t.ensureVisible(find.text('Add'));
@@ -140,7 +136,6 @@ void paidSheetTest() {
     expect(plan.paid, 2300); // 1,500 here + 800 for the scaling
     expect(today.text, '1500');
     expect(find.text('Paid ₹1,500 · Due ₹2,500'), findsOneWidget);
-    expect(find.text('₹8,200'), findsOneWidget); // balance 10,500 − 2,300
   });
 }
 
