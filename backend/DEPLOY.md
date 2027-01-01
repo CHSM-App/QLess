@@ -14,7 +14,7 @@ Database: SQL Server. `QLess_test_db` doubles as **staging**.
 | `PUBLIC_BASE_URL` | `https://qless.vengurlatech.com` |
 | `GOOGLE_APPLICATION_CREDENTIALS` | path to the Firebase service-account JSON, **outside the repo** (e.g. `C:\Inetpub\vhosts\vengurlatech.com\secrets\firebase-admin.json`) |
 | `WHATSAPP_API_TOKEN` | SMSala token |
-| `DEMO_ENABLED` / `DEMO_OTP` | store-review accounts only: `DEMO_ENABLED=true` with a non-default `DEMO_OTP`, otherwise `false` |
+| `DEMO_ENABLED` / `DEMO_OTP` | store-review accounts only: `DEMO_ENABLED=true` with a non-default `DEMO_OTP`, otherwise `false`. The app sends `123456` for demo numbers; to allow that default in production set `ALLOW_DEFAULT_DEMO_OTP=true` (anyone can then sign in to the demo numbers) |
 | `DB_TRUST_SERVER_CERT` | leave unset; `true` only if the production SQL Server uses a self-signed certificate (otherwise the DB connection fails at boot and `/health` shows `db: down`) |
 | `FIXED_OTP`, `OTP_LIMITS_OFF`, `SOCKET_LEGACY_DOCTOR_EVENTS` | **never set in production** — the server refuses to start with them |
 
