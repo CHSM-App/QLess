@@ -132,18 +132,6 @@ class _TreatmentPlanCardState extends State<TreatmentPlanCard> {
 
   BoxDecoration get _box => BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFE2E8F0)));
 
-  Widget _tile(String label, String value, Color color) => Expanded(
-        child: Container(
-          padding: EdgeInsets.symmetric(horizontal: 12, vertical: widget.compact ? 6 : 10),
-          decoration: _box,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(label, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF718096), letterSpacing: .4)),
-            SizedBox(height: widget.compact ? 2 : 4),
-            FittedBox(fit: BoxFit.scaleDown, child: Text('₹$value', style: TextStyle(fontSize: widget.compact ? 16 : 20, fontWeight: FontWeight.w800, color: color))),
-          ]),
-        ),
-      );
-
   Widget _status(String s) {
     final (bg, fg) = switch (s) {
       'Ongoing' => (const Color(0xFFFFEFE2), const Color(0xFFB54708)),
@@ -290,19 +278,11 @@ class _TreatmentPlanCardState extends State<TreatmentPlanCard> {
     final items = plan.items;
     final estimate = plan.estimate;
     final paid = plan.paid;
-    final balance = estimate - paid;
     final suggestions = [
       for (final e in (widget.findings.teeth.entries.toList()..sort((a, b) => a.key.compareTo(b.key))))
         if (!plan.hasTooth(e.key) && DentalFindings.planFor[e.value.condition] != null) e,
     ];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(children: [
-        _tile('ESTIMATE', _money(estimate), const Color(0xFF1A1D2E)),
-        const SizedBox(width: 8),
-        _tile('PAID', _money(paid), _teal),
-        const SizedBox(width: 8),
-        _tile('BALANCE', _money(balance), balance > 0 ? const Color(0xFFB42318) : const Color(0xFF1A1D2E)),
-      ]),
       if (items.any((i) => i.touched)) // edited in this visit, nothing is stored until the visit is completed
         Container(
           margin: const EdgeInsets.only(top: 8),
@@ -319,13 +299,7 @@ class _TreatmentPlanCardState extends State<TreatmentPlanCard> {
         padding: widget.compact ? EdgeInsets.zero : const EdgeInsets.all(14),
         decoration: widget.compact ? null : _box,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (!widget.compact) ...[
-          Row(children: [
-            const Expanded(child: Text('Treatment plan', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
-            Text('${items.length} procedure${items.length == 1 ? '' : 's'}', style: const TextStyle(fontSize: 12, color: Color(0xFF718096))),
-          ]),
-          const SizedBox(height: 10),
-          ],
+          // the fold header above already shows the title and count
           if (widget.tableView)
             _table(items, estimate, paid)
           else if (items.isNotEmpty)
@@ -375,14 +349,11 @@ class _TreatmentPlanCardState extends State<TreatmentPlanCard> {
             ),
           if (!widget.tableView) ...[
           SizedBox(height: widget.compact ? 8 : 12),
-          InkWell(
-            onTap: () => _edit(null),
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              height: widget.compact ? 40 : 48, alignment: Alignment.center,
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: _teal, style: BorderStyle.solid, width: 1.2), color: const Color(0xFFF4FAF9)),
-              child: const Text('+ Add procedure', style: TextStyle(color: _teal, fontWeight: FontWeight.w700, fontSize: 15)),
-            ),
+          TextButton.icon(
+            onPressed: () => _edit(null),
+            style: TextButton.styleFrom(foregroundColor: _teal, padding: const EdgeInsets.symmetric(horizontal: 8), minimumSize: const Size(0, 32), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Add procedure', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
           ),
           ],
           if (!widget.compact) ...[

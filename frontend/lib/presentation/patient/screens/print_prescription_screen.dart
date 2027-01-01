@@ -293,12 +293,47 @@ class _PatientPrescriptionPdfScreenState
                   children: [
                     pw.TableRow(
                       decoration: const pw.BoxDecoration(color: PdfColors.grey300),
-                      children: [for (final h in const ['Tooth', 'Procedure', 'Status', 'Fee ₹', 'Paid ₹', 'Due ₹']) pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 5), child: pw.Text(h, style: s(bold: true, size: 8)))],
+                      children: [for (final h in [planRows(value)!.every((r) => r.$1 == 'All') ? 'Area' : 'Tooth', 'Procedure', 'Status', 'Fee ₹', 'Paid ₹', 'Due ₹']) pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 5), child: pw.Text(h, style: s(bold: true, size: 8)))],
                     ),
                     for (final r in planRows(value)!)
                       pw.TableRow(children: [for (final c in [r.$1, r.$2, r.$7 ? '${r.$3} (today)' : r.$3, planMoney(num.parse(r.$4)), planMoney(num.parse(r.$5)), planMoney(planDue(r))]) pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 5), child: pw.Text(c, style: s(size: 8)))]),
                   ],
                 ),
+                // what was done in this visit and the money received in it (the plan above is the running total)
+                if (planRows(value)!.any((r) => r.$7 || (num.tryParse(r.$6) ?? 0) > 0)) ...[
+                  pw.SizedBox(height: 6),
+                  pw.Text('Done today', style: s(bold: true, size: 10)),
+                  pw.SizedBox(height: 4),
+                  pw.Table(
+                    border: pw.TableBorder.all(color: PdfColors.black, width: 0.5),
+                    columnWidths: {0: const pw.FlexColumnWidth(4), 1: const pw.FlexColumnWidth(1.6), 2: const pw.FlexColumnWidth(1.8)},
+                    children: [
+                      pw.TableRow(
+                        decoration: const pw.BoxDecoration(color: PdfColors.grey300),
+                        children: [for (final h in const ['Procedure', 'Status', 'Received today ₹']) pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 5), child: pw.Text(h, style: s(bold: true, size: 8)))],
+                      ),
+                      for (final r in planRows(value)!.where((r) => r.$7 || (num.tryParse(r.$6) ?? 0) > 0))
+                        pw.TableRow(children: [for (final c in [r.$1 == 'All' ? r.$2 : '${r.$1} ${r.$2}', r.$3, planMoney(num.tryParse(r.$6) ?? 0)]) pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 5), child: pw.Text(c, style: s(size: 8)))]),
+                    ],
+                  ),
+                ],
+                // the money: whole plan, received so far, balance, and what came in this visit
+                ...(() {
+                  final rows = planRows(value)!;
+                  num sum(String Function(PlanRow) pick) => rows.fold<num>(0, (t, r) => t + (num.tryParse(pick(r)) ?? 0));
+                  final total = sum((r) => r.$4), paidAll = sum((r) => r.$5), today = sum((r) => r.$6);
+                  final balance = total - paidAll < 0 ? 0 : total - paidAll;
+                  return [
+                    pw.SizedBox(height: 6),
+                    pw.Table(
+                      border: pw.TableBorder.all(color: PdfColors.black, width: 0.5),
+                      children: [
+                        pw.TableRow(decoration: const pw.BoxDecoration(color: PdfColors.grey300), children: [for (final h in const ['Treatment plan ₹', 'Paid so far ₹', 'Balance ₹', 'Received in this visit ₹']) pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 5), child: pw.Text(h, style: s(bold: true, size: 8)))]),
+                        pw.TableRow(children: [for (final c in [planMoney(total), planMoney(paidAll), planMoney(balance), planMoney(today)]) pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 5), child: pw.Text(c, style: s(size: 9, bold: true)))]),
+                      ],
+                    ),
+                  ];
+                })(),
                 pw.SizedBox(height: 6),
               ]
               else labeledRow(label, value),
@@ -309,7 +344,9 @@ class _PatientPrescriptionPdfScreenState
               pw.SizedBox(height: 4),
               pw.Table(
                 border: pw.TableBorder.all(color: PdfColors.black, width: 0.5),
-                columnWidths: {
+                columnWidths: n.derm
+                    ? {0: const pw.FlexColumnWidth(1.6), 1: const pw.FlexColumnWidth(4), 2: const pw.FlexColumnWidth(1.3), 3: const pw.FlexColumnWidth(1.2), 4: const pw.FlexColumnWidth(2)}
+                    : {
                   0: const pw.FlexColumnWidth(1.6),
                   1: const pw.FlexColumnWidth(3),
                   2: const pw.FlexColumnWidth(1.2),
@@ -322,7 +359,7 @@ class _PatientPrescriptionPdfScreenState
                   pw.TableRow(
                     decoration: const pw.BoxDecoration(color: PdfColors.grey300),
                     children: [
-                      for (final h in const ['Date', 'Work details', 'Tooth no', 'Working length', 'Amount', 'Paid', 'Next appt.'])
+                      for (final h in n.derm ? const ['Date', 'Procedure', 'Amount', 'Paid', 'Next appt.'] : const ['Date', 'Work details', 'Tooth no', 'Working length', 'Amount', 'Paid', 'Next appt.'])
                         pw.Padding(
                           padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 5),
                           child: pw.Text(h, style: s(bold: true, size: 8)),
@@ -332,9 +369,13 @@ class _PatientPrescriptionPdfScreenState
                   pw.TableRow(children: [
                     for (final c in [
                       _fmtDate(rx.prescriptionDate),
-                      n.visitValue('Work details'),
-                      n.visitValue('Tooth no'),
-                      n.visitValue('Working length'),
+                      if (n.derm)
+                        [for (final c in n.caseSheet) if (c.$1 == 'Treatment plan') ...(planRows(c.$2) ?? []).map((r) => r.$2)].join(', ')
+                      else ...[
+                        n.visitValue('Work details'),
+                        n.visitValue('Tooth no'),
+                        n.visitValue('Working length'),
+                      ],
                       n.visitValue('Amount'),
                       paidText ?? '',
                       rx.followUpDate == null ? '' : _fmtDateTime(rx.followUpDate!),

@@ -37,11 +37,17 @@ Future<List<Map<String, dynamic>>> loadPatientVisits(WidgetRef ref,
 
 /// Value of a "Label: value" line in the saved clinical notes ('' when absent).
 String noteField(dynamic notes, String label) {
-  for (final l in '${notes ?? ''}'.split('\n')) {
-    if (l.startsWith('$label:')) return l.substring(label.length + 1).trim();
+  final lines = '${notes ?? ''}'.split('\n');
+  for (final name in [label, if (_dermAlias[label] != null) _dermAlias[label]!]) {
+    for (final l in lines) {
+      if (l.startsWith('$name:')) return l.substring(name.length + 1).trim();
+    }
   }
   return '';
 }
+
+/// A dermatologist's lines read like the dentist's, so the same history / PDF / visit table layouts show them.
+const _dermAlias = {'Findings': 'Skin findings', 'Treatment plan': 'Procedures', 'Medical history': 'Past medical history'};
 
 const _dentalLabels = ['Medical history', 'Dental history', 'Findings', 'Treatment plan', 'Work details', 'Tooth no', 'Working length'];
 
@@ -95,6 +101,11 @@ const List<_Col> _dentalCols = [
   (title: 'Working length', w: 112, flex: 0), (title: 'Amount', w: 66, flex: 0), (title: 'Paid', w: 56, flex: 0),
   (title: 'Due', w: 56, flex: 0), (title: 'Next appointment', w: 130, flex: 0),
 ];
+const List<_Col> _dermCols = [
+  (title: 'Date', w: 84, flex: 0), (title: 'Diagnosis', w: 120, flex: 1), (title: 'Procedure', w: 150, flex: 1),
+  (title: 'Medicines', w: 150, flex: 1), (title: 'Amount', w: 66, flex: 0), (title: 'Paid', w: 56, flex: 0),
+  (title: 'Due', w: 56, flex: 0), (title: 'Next appointment', w: 130, flex: 0),
+];
 const List<_Col> _generalCols = [
   (title: 'Date', w: 84, flex: 0), (title: 'Symptoms', w: 110, flex: 1), (title: 'Diagnosis', w: 110, flex: 1),
   (title: 'Medicines', w: 130, flex: 1), (title: 'Amount', w: 66, flex: 0), (title: 'Paid', w: 56, flex: 0),
@@ -129,7 +140,7 @@ class _DentalVisitTableState extends State<DentalVisitTable> {
   late bool _open = widget.initiallyOpen;
   final _expanded = <Object>{}; // visits whose details are showing
 
-  static const _sheet = ['Findings', 'Medical history', 'Dental history', 'Treatment plan'];
+  static const _sheet = ['Findings', 'Medical history', 'Dental history', 'Skin history', 'Treatment plan'];
   Map<String, String> _sections(Map<String, dynamic> v) =>
       {for (final l in _sheet) if (noteField(v['clinical_notes'], l).isNotEmpty) l: noteField(v['clinical_notes'], l)};
 
@@ -158,11 +169,21 @@ class _DentalVisitTableState extends State<DentalVisitTable> {
         ]),
       );
 
-  /// Text of column [i] for visit [v], in the order of _dentalCols / _generalCols.
+  /// A dermatologist's visits (skin findings / procedures, no tooth lines): Diagnosis and Procedure instead of the tooth columns.
+  bool get _derm => !widget.general && widget.rows.any((v) => noteField(v['clinical_notes'], 'Skin findings').isNotEmpty || noteField(v['clinical_notes'], 'Procedures').isNotEmpty) &&
+      !widget.rows.any((v) => noteField(v['clinical_notes'], 'Tooth no').isNotEmpty || noteField(v['clinical_notes'], 'Dental history').isNotEmpty);
+
+  /// Text of column [i] for visit [v], in the order of _dentalCols / _dermCols / _generalCols.
   String _cellText(Map<String, dynamic> v, int i) {
     final money = _money3(v, general: widget.general);
     final next = [_fmtDate(v['follow_up_date']), '${v['follow_up_time'] ?? ''}'].where((s) => s.isNotEmpty).join(' ');
-    final mid = widget.general
+    final mid = _derm
+        ? [
+            RegExp(r'Diagnosis: ([^(.]+)').firstMatch(noteField(v['clinical_notes'], 'Skin findings'))?[1]?.trim() ?? '',
+            (planRows(noteField(v['clinical_notes'], 'Procedures')) ?? []).map((r) => r.$2).join(', '),
+            '${v['medicines'] ?? ''}',
+          ]
+        : widget.general
         ? [for (final k in const ['symptoms', 'diagnosis', 'medicines']) '${v[k] ?? ''}']
         : [for (final l in const ['Work details', 'Tooth no', 'Working length']) noteField(v['clinical_notes'], l)];
     return [_fmtDate(v['prescription_date']), ...mid, ...money, next][i];
@@ -196,7 +217,7 @@ class _DentalVisitTableState extends State<DentalVisitTable> {
         ),
         if (!(widget.expandable && !_open)) LayoutBuilder(builder: (context, box) {
           // Fills the card; below the columns' total it scrolls sideways instead of squeezing them.
-          final cols = widget.general ? _generalCols : _dentalCols;
+          final cols = widget.general ? _generalCols : _derm ? _dermCols : _dentalCols;
           final minW = cols.fold<double>(20, (s, c) => s + c.w); // + row padding
           final w = box.maxWidth < minW ? minW : box.maxWidth;
           final shown = _open ? widget.rows : widget.rows.take(2);

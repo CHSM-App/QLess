@@ -640,7 +640,7 @@ class _PatientPhotosGalleryState extends ConsumerState<PatientPhotosGallery> {
   }
 
   Widget _strip(List<Map<String, dynamic>> photos, String? Function(String?) tok) => SizedBox(
-        height: 90,
+        height: 116,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           itemCount: photos.length,
@@ -648,13 +648,15 @@ class _PatientPhotosGalleryState extends ConsumerState<PatientPhotosGallery> {
           itemBuilder: (_, i) {
             final p = photos[i];
             final img = tok(p['url'] as String?) ?? '';
+            // Skin/hair photos carry the angle or area (Front, Left 45°, Crown…) in body_area.
+            final area = '${p['body_area'] ?? ''}'.trim();
             return GestureDetector(
               onTap: () => showPhotoFullScreen(
                 context,
                 _fullImage(img),
-                '${(p['label'] as String).toUpperCase()} · ${_date(p['taken_at'])}',
+                '${area.isEmpty ? '' : '$area · '}${'${p['label']}'.toUpperCase()} · ${_date(p['taken_at'])}',
               ),
-              child: Stack(children: [
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Stack(children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(8),
                   child: Image.network(img, width: 90, height: 90, fit: BoxFit.cover,
@@ -670,6 +672,13 @@ class _PatientPhotosGalleryState extends ConsumerState<PatientPhotosGallery> {
                         style: const TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.w700)),
                   ),
                 ),
+              ]),
+              if (area.isNotEmpty)
+                SizedBox(width: 90, child: Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Text(area, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700)),
+                )),
               ]),
             );
           },

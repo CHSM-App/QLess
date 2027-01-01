@@ -279,6 +279,30 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
   late MedicalReport _report = widget.report;
   bool _busy = false;
 
+  // image pages are shown large on the screen itself; fetched once each
+  final Map<int, Future<List<int>>> _pageBytes = {};
+  Future<List<int>> _page(int n) => _pageBytes.putIfAbsent(n, () => ref.read(reportsApiProvider).file(_report.id, n));
+
+  Widget _pagePreview(int n) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: GestureDetector(
+          onTap: () => _openPage(n),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              width: double.infinity, color: Colors.white,
+              constraints: const BoxConstraints(minHeight: 160),
+              child: FutureBuilder<List<int>>(
+                future: _page(n),
+                builder: (_, snap) => snap.hasData
+                    ? Image.memory(Uint8List.fromList(snap.data!), fit: BoxFit.fitWidth, width: double.infinity)
+                    : SizedBox(height: 160, child: Center(child: snap.hasError ? const Text('Could not load this page', style: TextStyle(color: _textSub)) : const CircularProgressIndicator())),
+              ),
+            ),
+          ),
+        ),
+      );
+
   Future<void> _openPage(int n) async {
     try {
       final bytes = await ref.read(reportsApiProvider).file(_report.id, n);
@@ -373,6 +397,10 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
         ],
       ),
       body: ListView(padding: const EdgeInsets.all(16), children: [
+        // the report itself first, large (tap a page to zoom); a PDF opens in the reader
+        for (var i = 0; i < r.files.length; i++)
+          if (r.files[i] != 'pdf') _pagePreview(i)
+          else Padding(padding: const EdgeInsets.only(bottom: 10), child: OutlinedButton.icon(onPressed: () => _openPage(i), icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('Open PDF'))),
         if (r.hasSummary)
           ReportSummaryView(report: r)
         else
@@ -396,17 +424,6 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
               ],
             ]),
           ),
-        const SizedBox(height: 16),
-        const Text('Original pages', style: TextStyle(fontWeight: FontWeight.w700, color: _text)),
-        const SizedBox(height: 8),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (var i = 0; i < r.files.length; i++)
-            ActionChip(
-              avatar: Icon(r.files[i] == 'pdf' ? Icons.picture_as_pdf_outlined : Icons.image_outlined, size: 18),
-              label: Text(r.files[i] == 'pdf' ? 'Open PDF' : 'Page ${i + 1}'),
-              onPressed: () => _openPage(i),
-            ),
-        ]),
       ]),
       bottomNavigationBar: staff
           ? SafeArea(

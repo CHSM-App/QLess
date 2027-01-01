@@ -25,6 +25,20 @@ class DentalHistory {
   String sinceOf(String c) => details[c]?.since ?? '';
   void setDetail(String c, {String? controlled, String? since}) =>
       details[c] = (controlled: controlled ?? controlledOf(c), since: since ?? sinceOf(c));
+  /// Dermatologist's skin history; saved with the dental part of the same case sheet (no backend change).
+  final Set<String> skinPast = {}, skinFamily = {}, skinAtopy = {}, skinLife = {};
+  String skinNotes = '', skinSteroid = '', skinSteroidNote = '', skinPeriods = '', skinPregnant = ''; // steroid: Yes / No / Not sure; pregnant: No / Yes / Breastfeeding
+  Map<String, dynamic> skinFindings = {}; // the dermatologist's Findings chart, carried to the next visit (see DermFindings.toJson)
+  String get skinText => [
+        if (skinPast.isNotEmpty) 'Past: ${skinPast.join('/')}',
+        if (skinFamily.isNotEmpty) 'Family: ${skinFamily.join('/')}',
+        if (skinAtopy.isNotEmpty) 'Allergy tendency: ${skinAtopy.join('/')}',
+        if (skinLife.isNotEmpty) skinLife.join('/'),
+        if (skinSteroid.isNotEmpty) 'Steroid cream: $skinSteroid${skinSteroidNote.trim().isEmpty ? '' : ' (${skinSteroidNote.trim()})'}',
+        if (skinPeriods.isNotEmpty) 'Periods ${skinPeriods.toLowerCase()}',
+        if (skinPregnant == 'Yes' || skinPregnant == 'Breastfeeding') skinPregnant == 'Yes' ? 'Pregnant' : 'Breastfeeding',
+        if (skinNotes.trim().isNotEmpty) skinNotes.trim(),
+      ].join(', ');
   String lastVisit = '', brushing = '', notes = '';
   bool floss = false, mouthwash = false;
   DateTime? savedAt; // when the doctor last saved it (set on load), shown as "Copied from last visit (date)"
@@ -38,6 +52,7 @@ class DentalHistory {
   String get alert => [
         ...conditionSet.where(_serious.contains),
         if (realAllergies.isNotEmpty) 'Allergic to ${realAllergies.join(', ')}',
+        if (skinPregnant == 'Yes') 'Pregnant' else if (skinPregnant == 'Breastfeeding') 'Breastfeeding',
       ].join(' · ');
 
   Map<String, dynamic> toJson() => {
@@ -46,6 +61,8 @@ class DentalHistory {
         'details': {for (final c in conditionSet.where(details.containsKey)) c: {'controlled': details[c]!.controlled, 'since': details[c]!.since}},
         'last_visit': lastVisit, 'past_treatment': pastTreatment.toList(), 'past_details': pastDetails,
         'problems': problems.toList(), 'brushing': brushing, 'floss': floss, 'mouthwash': mouthwash, 'notes': notes,
+        'skin_past': skinPast.toList(), 'skin_family': skinFamily.toList(), 'skin_atopy': skinAtopy.toList(), 'skin_life': skinLife.toList(),
+        'skin_steroid': skinSteroid, 'skin_steroid_note': skinSteroidNote, 'skin_periods': skinPeriods, 'skin_pregnant': skinPregnant, 'skin_notes': skinNotes, 'skin_findings': skinFindings,
       };
 
   void fromJson(Map<String, dynamic> j) {
@@ -67,6 +84,16 @@ class DentalHistory {
     if (!details.containsKey('Diabetes') && (j['controlled'] != null || j['diabetes_since'] != null)) {
       details['Diabetes'] = (controlled: '${j['controlled'] ?? ''}', since: '${j['diabetes_since'] ?? ''}');
     }
+    skinPast..clear()..addAll(l('skin_past'));
+    skinFamily..clear()..addAll(l('skin_family'));
+    skinAtopy..clear()..addAll(l('skin_atopy'));
+    skinLife..clear()..addAll(l('skin_life'));
+    skinSteroid = '${j['skin_steroid'] ?? ''}';
+    skinSteroidNote = '${j['skin_steroid_note'] ?? ''}';
+    skinPeriods = '${j['skin_periods'] ?? ''}';
+    skinPregnant = '${j['skin_pregnant'] ?? ''}';
+    skinNotes = '${j['skin_notes'] ?? ''}';
+    skinFindings = {...?(j['skin_findings'] as Map?)?.cast<String, dynamic>()};
     lastVisit = '${j['last_visit'] ?? ''}';
     brushing = '${j['brushing'] ?? ''}';
     notes = '${j['notes'] ?? ''}';
@@ -152,7 +179,10 @@ class DentalHistoryCard extends StatefulWidget {
   /// Medical and Dental history open when first shown (tablet / window); the phone starts folded.
   final bool initiallyOpen;
   final VoidCallback onChanged;
-  const DentalHistoryCard({super.key, required this.data, required this.onChanged, this.fromLastVisit, this.visits = const [], this.onOpenVisit, this.initiallyOpen = false});
+  /// False for a dermatologist: only the Medical history card.
+  final bool showDental;
+  final List<String> conditions;
+  const DentalHistoryCard({super.key, required this.data, required this.onChanged, this.fromLastVisit, this.visits = const [], this.onOpenVisit, this.initiallyOpen = false, this.showDental = true, this.conditions = DentalHistory.conditions});
 
   @override
   State<DentalHistoryCard> createState() => _DentalHistoryCardState();
@@ -483,7 +513,7 @@ class _DentalHistoryCardState extends State<DentalHistoryCard> {
         ]),
         if (_medOpen) ...[
         _label('CONDITIONS'),
-        _chips(DentalHistory.conditions, d.conditionSet, danger: true, other: true, onToggle: (_, on) { if (on) d.healthy = false; }),
+        _chips(widget.conditions, d.conditionSet, danger: true, other: true, onToggle: (_, on) { if (on) d.healthy = false; }),
         for (final c in DentalHistory.withDetails.where(d.conditionSet.contains)) _conditionDetails(c),
         _label('ALLERGIES'),
         _chips(DentalHistory.allergyOptions, d.allergies, danger: true, other: true, onToggle: (item, on) {
@@ -497,6 +527,7 @@ class _DentalHistoryCardState extends State<DentalHistoryCard> {
         _chips(DentalHistory.habitOptions, d.habits),
         ],
       ])),
+      if (widget.showDental) ...[
       const SizedBox(height: 10),
       _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         _foldTitle('Dental history', _denOpen, d.toNotes().$2, () => setState(() => _denOpen = !_denOpen)),
@@ -526,6 +557,7 @@ class _DentalHistoryCardState extends State<DentalHistoryCard> {
         TextField(controller: _notesCtrl, onChanged: (v) { d.notes = v; widget.onChanged(); }, decoration: _field('Anything else…')),
         ],
       ])),
+      ],
     ]);
   }
 }

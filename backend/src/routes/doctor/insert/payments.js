@@ -159,7 +159,11 @@ router.get('/patientVisits/:patient_id', async (req, res) => {
                      (SELECT STRING_AGG(CAST(m.medicine_name AS NVARCHAR(MAX)), ', ')
                         FROM dbo.PrescriptionMedicine pm
                         JOIN dbo.Medicine_Master m ON m.medicine_id = pm.medicine_id
-                       WHERE pm.prescription_id = r.prescription_id) AS medicines
+                       WHERE pm.prescription_id = r.prescription_id) AS medicines,
+                     (SELECT STRING_AGG(CAST(CONCAT(m.medicine_id, '|', m.medicine_type_id, '|', m.medicine_name, '|', ISNULL(pm.frequency, ''), '|', ISNULL(pm.duration, ''), '|', ISNULL(pm.timing, '')) AS NVARCHAR(MAX)), ';')
+                        FROM dbo.PrescriptionMedicine pm
+                        JOIN dbo.Medicine_Master m ON m.medicine_id = pm.medicine_id
+                       WHERE pm.prescription_id = r.prescription_id) AS med_lines
               FROM dbo.patient_records r
               LEFT JOIN dbo.appointment_payments p ON p.appointment_id = r.appointment_id
               WHERE r.patient_id = @patient_id AND r.doctor_id = @doctor_id

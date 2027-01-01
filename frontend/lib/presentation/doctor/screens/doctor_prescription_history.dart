@@ -848,7 +848,7 @@ Widget _buildHeader() => Container(
 
   /// Dentist: only the case sheet here, one labelled row each. The visit's work, tooth, length,
   /// amount and paid are in the Visit details table, not repeated in this card.
-  static const _caseSheetLabels = ['Findings', 'Medical history', 'Dental history'];
+  static const _caseSheetLabels = ['Findings', 'Medical history', 'Dental history', 'Skin history'];
   bool _caseOpen = false;
 
   Widget _payment(PatientPrescription rx) => PaymentSummary(key: ValueKey(_appointmentId), appointmentId: _appointmentId,

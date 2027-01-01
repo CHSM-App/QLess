@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:qless/core/drug_safety.dart';
 import 'package:qless/core/feature_flags.dart';
 import 'package:qless/core/navigation/navigator_key.dart';
 import 'package:qless/core/network/dio_provider.dart' show dioProvider;
@@ -35,6 +36,11 @@ import 'package:qless/presentation/patient/screens/print_prescription_screen.dar
 import 'package:qless/presentation/doctor/widgets/patient_photos_section.dart';
 import 'package:qless/presentation/doctor/widgets/dental_history_card.dart';
 import 'package:qless/presentation/doctor/widgets/dental_findings_card.dart';
+import 'package:qless/presentation/doctor/widgets/derm_findings_card.dart';
+import 'package:qless/presentation/doctor/widgets/derm_procedures_card.dart';
+import 'package:qless/presentation/doctor/widgets/derm_photos_card.dart';
+import 'package:qless/presentation/doctor/widgets/derm_investigation_card.dart';
+import 'package:qless/presentation/doctor/widgets/skin_history_card.dart';
 import 'package:qless/presentation/doctor/widgets/dental_investigation_card.dart';
 import 'package:qless/presentation/doctor/widgets/treatment_plan_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -851,7 +857,17 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
   /// Tablet / window: a dentist's Investigation starts folded under its title.
   Widget _investigationFold() => _isDentist
       ? _foldBox('inv', 'External findings', _invCtrl.text.trim(), _investigationSection(bare: true))
-      : _investigationSection();
+      : _isDerm
+          // folded; the tests ticked here and the hair-fall tests in Findings are the same list
+          ? _foldBox('inv', 'External findings', _derm.tests.join(', '), DermInvestigationCard(
+              data: _derm,
+              reports: _visitReports,
+              onOpenReport: _viewReport,
+              onDeleteReport: _deleteReport,
+              onUpload: _scanReport,
+              onChanged: () => setState(() => _invCtrl.text = _derm.tests.join(', ')),
+            ))
+          : _investigationSection();
 
   Widget _investigationSection({bool bare = false}) {
     if (!_isDentist) return _textSection('Investigation', _invCtrl, 'Tests advised — e.g. CBC, X-ray chest…');
@@ -861,7 +877,8 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
       conditions: _history.conditionSet,
       reportCount: _visitReportIds.length,
       reports: _visitReports,
-      onOpenReport: _openReport,
+      onOpenReport: _viewReport,
+      onDeleteReport: _deleteReport,
       onUpload: _scanReport,
       onChanged: () => setState(() => _invCtrl.text = _invData.toText()),
     );
@@ -880,7 +897,7 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
         for (final v in _visitRows.take(3))
           PastVisit(
             () { final t = DateTime.tryParse('${v['prescription_date'] ?? ''}'); return t == null ? '' : DateFormat('d MMM\nyyyy').format(t.toLocal()); }(),
-            [noteField(v['clinical_notes'], 'Work details'), noteField(v['clinical_notes'], 'Treatment plan')].firstWhere((t) => t.isNotEmpty, orElse: () => 'Visit').split('\n').first,
+            [noteField(v['clinical_notes'], 'Work details'), noteField(v['clinical_notes'], 'Treatment plan'), RegExp(r'Diagnosis: ([^(.]+)').firstMatch(noteField(v['clinical_notes'], 'Skin findings'))?[1]?.trim() ?? ''].firstWhere((t) => t.isNotEmpty, orElse: () => 'Visit').split('\n').first,
             v['amount'] == null ? '' : '₹${(v['amount'] as num).round()} ${v['payment_status'] == 'pending' ? 'due' : 'paid'}',
             appointmentId: (v['appointment_id'] as num?)?.toInt(),
             sections: {
@@ -914,8 +931,10 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
     _planCtrl.text = _plan.toText();
     _workCtrl.text = _plan.workToday; // the visit table's Work details and Tooth no come from what was worked on today
     _toothCtrl.text = _plan.teethToday;
-    if (!_plan.isEmpty) _totalCtrl.text = _plan.estimate.round().toString();
-    final today = _plan.paidToday;
+    // dermatologist: the consultation fee is taken in full with the visit, on top of the procedures
+    final consult = _isDerm && !_plan.isEmpty ? (num.tryParse(_consultCtrl.text.trim()) ?? 0) : 0;
+    if (!_plan.isEmpty) _totalCtrl.text = (_plan.estimate + consult).round().toString();
+    final today = _plan.paidToday + consult;
     _paidCtrl.text = today > 0 ? today.toString() : ''; // what was entered on the procedures becomes this visit's payment
   }
 
@@ -935,6 +954,11 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
         if (h != null) {
           _history.fromJson(h.toJson());
           _historyFrom = h.savedAt == null ? 'earlier visit' : DateFormat('d MMM yyyy').format(h.savedAt!);
+          if (_isDerm && h.skinFindings.isNotEmpty) { // last visit's Findings chart comes back, editable
+            _derm.fromJson(h.skinFindings);
+            _dermFindVer++; // rebuild the card so its text box shows the loaded note
+            if (_derm.diagnosis.isNotEmpty) _diagCtrl.text = _derm.diagnosis.join(', ');
+          }
         }
         if (f != null) _findings.fromRows(f.toRows());
         if (p != null) { _plan.items..clear()..addAll(p.items); _syncPlan(); }
@@ -943,10 +967,16 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
   }
 
   Future<void> _saveHistory() async {
-    if (!_isDentist) return;
+    if (!_isDentist && !_isDerm) return;
     try {
       final dio = ref.read(dioProvider).value;
       if (dio == null) return;
+      if (_isDerm) { // medical history and procedure packages carry over between visits
+        _history.skinFindings = _treatmentDone ? {} : _derm.toJson(); // a closed case starts the next one with a clean chart
+        await _history.save(dio, widget.patientId, widget.userTypeId); // saved even when empty, so removed findings stay removed
+        await _plan.save(dio, widget.patientId, widget.userTypeId, completed: _treatmentDone);
+        return;
+      }
       if (!_history.isEmpty) await _history.save(dio, widget.patientId, widget.userTypeId);
       // saved even when empty: removing a finding must stick. A closed case starts the next one with a clean chart;
       // its findings stay in this visit's notes (Visit history).
@@ -1037,6 +1067,8 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
   // This doctor's past visits of the patient (newest first, with payment) — one call
   // feeds both the read-only case sheet and the Visit history table.
   List<Map<String, dynamic>> _visitRows = [];
+  bool _visitsLoaded = false;
+  bool get _newPatient => _visitsLoaded && _visitRows.isEmpty; // no earlier visit with this doctor: Findings opens by default
 
   Future<void> _fetchPrevCaseSheet() async {
     try {
@@ -1053,6 +1085,7 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
       if (mounted) {
         setState(() {
           _visitRows = rows;
+          _visitsLoaded = true;
           _prevCaseSheet = sheet;
           // Start from the last written plan; the doctor changes it for this visit. Never over typed text.
           final plan = current.map((v) => noteField(v['clinical_notes'], 'Treatment plan')).firstWhere((t) => t.isNotEmpty, orElse: () => '');
@@ -1070,6 +1103,7 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
 
   // Today's visit has its own card (all fields optional). Paid saves as a 'paid' cash payment, the date feeds follow-up.
   final _paidCtrl = TextEditingController();
+  final _consultCtrl = TextEditingController(); // dermatologist: consultation fee next to the procedures
   String _payMode = 'cash'; // how Paid was paid (cash / upi / card / other)
   final _totalCtrl = TextEditingController(); // total charge of the work; Paid is what was paid today
 
@@ -1148,7 +1182,7 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
     _sympCtrl.dispose(); _diagCtrl.dispose();
     _clinCtrl.dispose(); _advCtrl.dispose(); _invCtrl.dispose();
     _medHistCtrl.dispose(); _medAddCtrl.dispose(); _dentHistCtrl.dispose(); _findingsCtrl.dispose(); _planCtrl.dispose();
-    _toothCtrl.dispose(); _workCtrl.dispose(); _lengthCtrl.dispose(); _paidCtrl.dispose(); _totalCtrl.dispose();
+    _toothCtrl.dispose(); _workCtrl.dispose(); _lengthCtrl.dispose(); _paidCtrl.dispose(); _totalCtrl.dispose(); _consultCtrl.dispose();
     _doctorIdSub.close();
     FocusManager.instance.removeListener(_onFocusChanged);
     WidgetsBinding.instance.removeObserver(this);
@@ -1215,6 +1249,70 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
   void _addMed() {
   setState(() => _meds.insert(0, MedicineEntry()));
 }
+  // Earlier visits' medicines (id|type|name|frequency|duration|timing, ';'-separated) with Running/Finished and a one-tap re-add.
+  void _showPrevMeds() {
+    final visits = [for (final v in _visitRows) if ('${v['med_lines'] ?? ''}'.isNotEmpty) v];
+    showDialog<void>(context: context, builder: (ctx) => Dialog(
+      insetPadding: const EdgeInsets.all(16),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460, maxHeight: 560),
+        child: StatefulBuilder(builder: (ctx, setD) => Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 6, 0),
+            child: Row(children: [
+              const Expanded(child: Text('Previous medicines', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
+              IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close_rounded)),
+            ]),
+          ),
+          Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
+            for (final v in visits) ...[
+              Builder(builder: (_) {
+                final d = DateTime.tryParse('${v['prescription_date']}')?.toLocal();
+                return Padding(
+                  padding: const EdgeInsets.only(top: 12, bottom: 4),
+                  child: Text(d == null ? '' : DateFormat('d MMM yyyy').format(d),
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: kTextMuted)),
+                );
+              }),
+              for (final line in '${v['med_lines']}'.split(';')) Builder(builder: (_) {
+                final p = line.split('|');
+                if (p.length < 6) return const SizedBox.shrink();
+                final n = int.tryParse(RegExp(r'\d+').firstMatch(p[4])?.group(0) ?? '');
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+                  decoration: BoxDecoration(border: Border.all(color: const Color(0xFFE2E8F0)), borderRadius: BorderRadius.circular(10)),
+                  child: Row(children: [
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(p[2], style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                      Text([p[3], if (p[4].isNotEmpty) '${p[4]}${n != null && p[4].trim() == '$n' ? ' days' : ''}', p[5]].where((s) => s.isNotEmpty).join(' · '),
+                          style: const TextStyle(fontSize: 12, color: kTextMuted)),
+                    ])),
+                    TextButton(
+                      onPressed: () {
+                        final t = int.tryParse(p[1]) ?? 1;
+                        final e = MedicineEntry()
+                          ..type = MedicineType.values.firstWhere((m) => m.typeId == t, orElse: () => MedicineType.tablet)
+                          ..medicineId = int.tryParse(p[0])
+                          ..selectedName = p[2]
+                          ..dosage = p[3].isEmpty ? '1-0-1' : p[3]
+                          ..frequency = p[3].isEmpty ? '1-0-1' : p[3]
+                          ..duration = p[4]
+                          ..timing = p[5].toLowerCase().contains('before') ? 'Before Food' : 'After Food';
+                        setState(() => _meds.insert(0, e));
+                        Navigator.pop(ctx);
+                      },
+                      child: const Text('Continue'),
+                    ),
+                  ]),
+                );
+              }),
+            ],
+          ])),
+        ])),
+      ),
+    ));
+  }
   // void _addMed() => setState(() => _meds.add(MedicineEntry()));
   void _delMed(int i) => setState(() => _meds.removeAt(i));
 
@@ -1505,7 +1603,7 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
 
   String? _validate() {
     _commitSymptomText();
-    final symptomsEmpty = _symptomChips.isEmpty && !_isDentist; // a dentist's visit is described by findings and plan, no chief complaint
+    final symptomsEmpty = _symptomChips.isEmpty && !_isDentist && !_isDerm; // a dentist's visit is described by findings and plan, no chief complaint
     MedicineEntry? badMed;
     for (final m in _meds) {
       m.hasError = m.selectedName == null || m.medicineId == null;
@@ -1569,7 +1667,7 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
   PrescriptionModel _buildPrescription() => PrescriptionModel(
     patientId:     widget.patientId,
     doctorId:      widget.doctorId,
-    symptoms:      _symptomsText,
+    symptoms:      _symptomsText.isEmpty && _isDerm ? _diagCtrl.text.trim() : _symptomsText,
     diagnosis:     _diagCtrl.text.trim(),
     clinicalNotes: _caseSheetText(),
     paidAmount:    double.tryParse(_paidCtrl.text.trim()),
@@ -1750,11 +1848,38 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
     return d.year == n.year && d.month == n.month && d.day == n.day;
   }
 
+  bool get _pregnantNow => const {'Yes', 'Breastfeeding'}.contains(_history.skinPregnant);
+
+  /// Medicines that clash with a recorded allergy or pregnancy: the doctor must confirm before saving.
+  Future<bool> _confirmDrugWarnings() async {
+    final bad = [
+      for (final m in _meds)
+        if (drugWarning(m.selectedName, allergies: _history.allergies, pregnant: _pregnantNow) case final w?) '${m.selectedName}: $w',
+    ];
+    if (bad.isEmpty) return true;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        icon: const Icon(Icons.warning_amber_rounded, color: Color(0xFFC62828), size: 36),
+        title: const Text('Check before saving'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final b in bad) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('• $b', style: const TextStyle(fontWeight: FontWeight.w600))),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Go back')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), style: FilledButton.styleFrom(backgroundColor: const Color(0xFFC62828)), child: const Text('Prescribe anyway')),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
   Future<void> _completePrescription(_Finish finish) async {
     debugPrint('[RxDebug] _completePrescription: tapped, _isSubmitting=$_isSubmitting');
     if (_isSubmitting) { debugPrint('[RxDebug] _completePrescription: blocked, already submitting'); return; }
     final error = _validate();
     if (error != null) { debugPrint('[RxDebug] _completePrescription: validation failed: $error'); _showSnack(error, isError: true); return; }
+    if (!await _confirmDrugWarnings()) return;
     setState(() => _isSubmitting = true);
     try {
       final photoErr = await _uploadPhotos();
@@ -1785,6 +1910,7 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
     if (_isSubmitting) { debugPrint('[RxDebug] _completeAndBack: blocked, already submitting'); return; }
     final error = _validate();
     if (error != null) { debugPrint('[RxDebug] _completeAndBack: validation failed: $error'); _showSnack(error, isError: true); return; }
+    if (!await _confirmDrugWarnings()) return;
     setState(() => _isSubmitting = true);
     try {
       final photoErr = await _uploadPhotos();
@@ -1841,6 +1967,63 @@ class _PrescriptionScreenState extends ConsumerState<PrescriptionScreen> with Wi
       final mine = all.where((r) => _visitReportIds.contains(r.id)).toList();
       if (mounted) setState(() { _visitReports = mine; _visitReportIds..clear()..addAll(mine.map((r) => r.id)); }); // a deleted one drops out
     } catch (_) {}
+  }
+
+  Future<void> _deleteReport(MedicalReport r) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Delete this report?'),
+        content: const Text('The report pages and its summary will be removed.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete', style: TextStyle(color: Colors.red))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await ref.read(reportsApiProvider).delete(r.id);
+      _visitReportIds.remove(r.id);
+      await _refreshVisitReports();
+    } catch (_) {
+      _showSnack('Could not delete the report. Try again.', isError: true);
+    }
+  }
+
+  /// External findings: "View" opens the report pages straight away (close with X). The AI summary is one tap away, never forced.
+  Future<void> _viewReport(MedicalReport r) async {
+    if (r.files.isEmpty || r.files.contains('pdf')) { await _openReport(r); return; } // a PDF opens in the reader from the detail screen
+    final api = ref.read(reportsApiProvider);
+    final pages = [for (var n = 0; n < r.files.length; n++) api.file(r.id, n)];
+    final summary = await showDialog<bool>(
+      context: context,
+      builder: (c) => Dialog.fullscreen(
+        backgroundColor: Colors.black,
+        child: SafeArea(child: Column(children: [
+          Row(children: [
+            IconButton(onPressed: () => Navigator.pop(c), icon: const Icon(Icons.close, color: Colors.white)),
+            Expanded(child: Text(r.reportType.isEmpty ? 'Report' : r.reportType, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700))),
+            TextButton.icon(
+              onPressed: () => Navigator.pop(c, true),
+              icon: const Icon(Icons.auto_awesome, size: 18, color: Colors.white),
+              label: Text(r.hasSummary ? 'AI summary' : 'Create AI summary', style: const TextStyle(color: Colors.white)),
+            ),
+          ]),
+          Expanded(child: PageView.builder(
+            itemCount: pages.length,
+            itemBuilder: (_, n) => FutureBuilder<List<int>>(
+              future: pages[n],
+              builder: (_, snap) => snap.hasData
+                  ? InteractiveViewer(maxScale: 5, child: Center(child: Image.memory(Uint8List.fromList(snap.data!))))
+                  : Center(child: snap.hasError ? const Text('Could not load the report', style: TextStyle(color: Colors.white70)) : const CircularProgressIndicator(color: Colors.white)),
+            ),
+          )),
+          if (pages.length > 1) const Padding(padding: EdgeInsets.only(bottom: 10), child: Text('Swipe for the next page', style: TextStyle(color: Colors.white54, fontSize: 12))),
+        ])),
+      ),
+    );
+    if (summary == true && mounted) await _openReport(r);
   }
 
   Future<void> _openReport(MedicalReport r) async {
@@ -2194,6 +2377,8 @@ Widget build(BuildContext context) {
       ]));
 
   final _photosKey = GlobalKey<PatientPhotosSectionState>();
+  final _dermPhotosKey = GlobalKey<DermPhotosCardState>();
+  final _dermProcKey = GlobalKey<DermProceduresCardState>();
 
   // Dentist: the amount is a cell of the visit table instead.
   // Consent sits last: diagnosis and treatment are filled by then. Print, get it signed, upload here.
@@ -2231,7 +2416,24 @@ Widget build(BuildContext context) {
       );
 
   Widget _paymentSection() {
+    // dentist and dermatologist: Amount / Paid come from the procedures (a dermatologist with no procedure still enters them here)
     if (_isDentist) return const SizedBox.shrink();
+    if (_isDerm && !_plan.isEmpty) {
+      // the procedures carry Amount / Paid; the consultation fee is added on top of them
+      return _card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _secLabel('Consultation fee (optional)'), _gap(10),
+        Row(children: [
+          Expanded(child: TextField(
+            controller: _consultCtrl, keyboardType: TextInputType.number,
+            onChanged: (_) => setState(_syncPlan),
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            decoration: _ideco('₹').copyWith(labelText: 'Received', floatingLabelBehavior: FloatingLabelBehavior.always),
+          )),
+          const SizedBox(width: 10),
+          Expanded(child: _payModeField()),
+        ]),
+      ]));
+    }
     const money = TextInputType.numberWithOptions(decimal: true);
     Widget field(TextEditingController c, String label) => TextField(textCapitalization: TextCapitalization.sentences, 
           controller: c, keyboardType: money,
@@ -2274,7 +2476,7 @@ Widget build(BuildContext context) {
     final doctors = ref.watch(doctorLoginViewModelProvider).phoneCheckResult.valueOrNull;
     final spec = doctors == null || doctors.isEmpty ? null : doctors.first.specialization;
     // shortcut: hidden while specialization is unknown (not loaded), shown once it matches.
-    if (!kPhotoSpecializations.contains(spec) || spec == 'Dentist') return const SizedBox.shrink(); // dentists use the findings chart and reports instead
+    if (!kPhotoSpecializations.contains(spec) || spec == 'Dentist' || spec == 'Dermatology') return const SizedBox.shrink(); // dentists use the findings chart and reports instead; a dermatologist has the angle photos under Findings
     return PatientPhotosSection(
       key: _photosKey,
       patientId: widget.patientId,
@@ -2288,7 +2490,8 @@ Widget build(BuildContext context) {
   Future<String?> _uploadPhotos() async {
     final s = _photosKey.currentState;
     debugPrint('[RxDebug] photos: section mounted=${s != null}');
-    return s?.uploadPending();
+    if (s != null) return s.uploadPending();
+    return await _dermPhotosKey.currentState?.uploadPending() ?? await _dermProcKey.currentState?.uploadPending();
   }
 
   // ── Desktop — 3-column ───────────────────────────────────────────
@@ -2313,12 +2516,12 @@ Widget build(BuildContext context) {
             padding: EdgeInsets.fromLTRB(16, 14, 16, _listPadBottom),
             children: [
               _historyAndAi(),
-              if (!_isDentist) ...[_symptomsSection(), _gap(10)], // dentist: shown inside _dentalSection, with the case sheet
+              if (!_isDentist && !_isDerm) ...[_symptomsSection(), _gap(10)], // dentist: shown inside _dentalSection, with the case sheet
               _dentalSection(),
-              if (!_isDentist) ...[
+              if (!_isDentist && !_isDerm) ...[
                 _textSection('Diagnosis', _diagCtrl, 'Enter diagnosis…'), _gap(10),
               ],
-              _investigationFold(), _gap(10),
+              if (!_isDerm) ...[_investigationFold(), _gap(10)],
               _photosSection(),
               // _gap(10),
               // _textSection('Clinical Notes', _clinCtrl, 'Optional clinical notes…'),
@@ -2340,8 +2543,8 @@ Widget build(BuildContext context) {
             padding: EdgeInsets.fromLTRB(16, 14, 16, _listPadBottom),
             children: [
               _planInMedColumn(),
-              _medicinesHeader(), _gap(10),
-              ..._medSection(medicines),
+              _dermProcedures(), if (_isDerm) ...[_gap(10), _investigationFold()], _medicinesHeader(), _gap(10), // dermatologist: Procedures, External findings, then Medicines
+              ..._medSection(medicines), 
             ],
           ),
           _bottomBar(),
@@ -2383,12 +2586,12 @@ Widget build(BuildContext context) {
               padding: EdgeInsets.fromLTRB(16, 14, 10, _listPadBottom),
               children: [
                 _historyAndAi(),
-                if (!_isDentist) ...[_symptomsSection(), _gap(10)], // dentist: shown inside _dentalSection, with the case sheet
+                if (!_isDentist && !_isDerm) ...[_symptomsSection(), _gap(10)], // dentist: shown inside _dentalSection, with the case sheet
                 _dentalSection(),
-                if (!_isDentist) ...[
+                if (!_isDentist && !_isDerm) ...[
                   _textSection('Diagnosis', _diagCtrl, 'Enter diagnosis…'), _gap(10),
                 ],
-                _investigationFold(), _gap(10),
+                if (!_isDerm) ...[_investigationFold(), _gap(10)],
                 _photosSection(), _gap(10),
                 // _textSection('Clinical Notes', _clinCtrl, 'Optional clinical notes…'), _gap(10),
                 _followUpCard(), _gap(10), _paymentSection(), _gap(10), if (kAiReportsEnabled) ...[_scanReportCard(), _gap(10)], _consentCard(),
@@ -2406,8 +2609,8 @@ Widget build(BuildContext context) {
               padding: EdgeInsets.fromLTRB(10, 14, 16, _listPadBottom),
               children: [
                 _planInMedColumn(),
-                _medicinesHeader(), _gap(10),
-                ..._medSection(medicines),
+                _dermProcedures(), if (_isDerm) ...[_gap(10), _investigationFold()], _medicinesHeader(), _gap(10), // dermatologist: Procedures, External findings, then Medicines
+                ..._medSection(medicines), 
               ],
             ),
           ),
@@ -2423,10 +2626,10 @@ Widget build(BuildContext context) {
         padding: EdgeInsets.fromLTRB(14, 14, 14, _listPadBottom),
         children: [
           if (first) _historyAndAi(),
-          if (!_isDentist) ...[_symptomsSection(), _gap(10)], // dentist: shown inside _dentalSection, with the case sheet
+          if (!_isDentist && !_isDerm) ...[_symptomsSection(), _gap(10)], // dentist: shown inside _dentalSection, with the case sheet
           if (first) _dentalSection(),
           if (_isDentist && second) _planInMedColumn(compact: false), // the card version of the plan, folded
-          if (!_isDentist) ...[
+          if (!_isDentist && !_isDerm) ...[
             _textSection('Diagnosis', _diagCtrl, 'Enter diagnosis…'), _gap(12),
           ],
           if (_isDentist) ...[
@@ -2435,12 +2638,12 @@ Widget build(BuildContext context) {
             _photosSection(),
             _foldBox('med', 'Medicines', _meds.isEmpty ? '' : '${_meds.length} added', Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [_medicinesHeader(), _gap(10), ..._medSection(medicines)])),
             ],
-          ] else ...[
-          _investigationSection(), _gap(12),
+          ] else if (!_isDerm || second) ...[
+          if (!_isDerm) ...[_investigationFold(), _gap(12)],
           _photosSection(), _gap(12),
           // _textSection('Clinical Notes', _clinCtrl, 'Optional clinical notes…'), _gap(12),
-          _medicinesHeader(), _gap(10),
-          ..._medSection(medicines),
+          _dermProcedures(), if (_isDerm) ...[_gap(10), _investigationFold()], _medicinesHeader(), _gap(10), // dermatologist: Procedures, External findings, then Medicines
+          ..._medSection(medicines), 
           ],
           if (second) ...[
           _gap(_isDentist ? 2 : 12),
@@ -2452,9 +2655,18 @@ Widget build(BuildContext context) {
     ]);
   }
 
-  /// Phone, dentist: screen 0 = Visit history, Findings, Medical + Dental history; screen 1 = the rest, with Complete & Next.
+  /// Phone, dentist and dermatologist: screen 0 = Visit history, Findings, Medical + Dental history; screen 1 = the rest, with Complete & Next.
   int _page = 0;
-  bool get _twoPages => _isDentist && !_isTablet;
+  // The other screen is built fresh, so photos picked here would be lost: upload them before leaving.
+  Future<void> _goPage(int p) async {
+    if (_isDerm) {
+      final err = await _dermPhotosKey.currentState?.uploadPending() ?? await _dermProcKey.currentState?.uploadPending();
+      if (err != null) { _showSnack(err, isError: true); return; }
+    }
+    if (mounted) setState(() => _page = p);
+  }
+
+  bool get _twoPages => (_isDentist || _isDerm) && !_isTablet;
 
   Widget _pageBar() {
     if (MediaQuery.viewInsetsOf(context).bottom > 0) return const SizedBox.shrink();
@@ -2486,7 +2698,7 @@ Widget build(BuildContext context) {
             Expanded(
               flex: 3,
               child: FilledButton(
-                onPressed: () => setState(() => _page = 1),
+                onPressed: () => _goPage(1),
                 style: FilledButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
                 child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Next: Treatment plan  →', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
               ),
@@ -2518,6 +2730,8 @@ Widget build(BuildContext context) {
   }
 
   bool get _isDentist => _specialization == 'Dentist';
+  bool get _isDerm => _specialization == 'Dermatology';
+  final _derm = DermFindings();
 
   /// Dentist's repeat visit: the first visit's case sheet exists, so only the visit row
   /// (tooth, work, length, amount, next appointment) is filled; chief complaint is not asked.
@@ -2547,6 +2761,14 @@ Widget build(BuildContext context) {
       add('Working length', _lengthCtrl.text);
       if (_treatmentDone) add('Treatment completed', 'Yes');
     }
+    // own label (not "Findings") so the dental case-sheet layouts do not pick it up
+    // "Past medical history", not "Medical history": that label belongs to the dental case sheet layouts
+    if (_isDerm && _history.toNotes().$1.isNotEmpty) parts.add('Past medical history: ${_history.toNotes().$1}');
+    if (_isDerm && _history.skinText.isNotEmpty) parts.add('Skin history: ${_history.skinText}');
+    if (_isDerm && !_derm.isEmpty) parts.add('Skin findings: ${_derm.toNotes()}');
+    if (_isDerm && !_plan.isEmpty) parts.add('Procedures: ${_plan.toText()}');
+    if (_isDerm && _workCtrl.text.trim().isNotEmpty) parts.add('Work details: ${_workCtrl.text.trim()}'); // the visit table's Work details column
+    if (_isDerm && _treatmentDone) parts.add('Treatment completed: Yes');
     if (_totalCtrl.text.trim().isNotEmpty) parts.add('Total amount: ${_totalCtrl.text.trim()}'); // every doctor
     final old = _clinCtrl.text.trim();
     if (old.isNotEmpty) parts.add(old);
@@ -2590,9 +2812,23 @@ Widget build(BuildContext context) {
 
   /// Tablet / window: Findings, history and the plan one under the other (the phone goes page by page instead).
   Widget _dentalSection() {
+    if (_isDerm) {
+      return Column(children: [
+        DermFindingsCard(key: ValueKey(_dermFindVer), open: _dermFindOpen, onToggle: () => setState(() => _dermFindFlip = !_dermFindOpen), data: _derm, onChanged: () {
+          _diagCtrl.text = _derm.diagnosis.join(', '); // also empties it after "New problem"
+          _invCtrl.text = _derm.tests.join(', '); // ticked tests (also from External findings) are the prescription's investigation
+          setState(() {});
+        }), _gap(10),
+        Visibility(visible: _dermFindOpen, maintainState: true, child: Column(children: [
+          DermPhotosCard(key: _dermPhotosKey, patientId: widget.patientId, userType: widget.userTypeId, appointmentId: widget.appointmentId, findings: _derm), _gap(10),
+        ])), // photos open and close with Findings; kept mounted so picked photos are not lost
+        DentalHistoryCard(showDental: false, conditions: const [...DentalHistory.conditions, 'PCOS'], data: _history, fromLastVisit: _historyFrom, onChanged: () => setState(() {})), _gap(10), // medical history only
+        SkinHistoryCard(data: _history, visits: _pastVisits(), onOpenVisit: (v) => _openVisit(v.appointmentId!), showWomen: '${widget.patientGender}'.toLowerCase().startsWith('f'), onChanged: () => setState(() {})), _gap(10),
+      ]);
+    }
     if (!_isDentist) return const SizedBox.shrink();
     return Column(children: [
-      DentalFindingsCard(initiallyOpen: _isTablet, data: _findings, onChanged: () => setState(() {}), onAddToPlan: _addToPlan), _gap(10), // visit history + AI summary are above (_historyAndAi)
+      DentalFindingsCard(key: ValueKey(_newPatient), initiallyOpen: _isTablet || _newPatient, data: _findings, onChanged: () => setState(() {}), onAddToPlan: _addToPlan), _gap(10), // visit history + AI summary are above (_historyAndAi)
       DentalHistoryCard(data: _history, fromLastVisit: _historyFrom, visits: _pastVisits(), onOpenVisit: (v) => _openVisit(v.appointmentId!), onChanged: () => setState(() {})), _gap(10),
     ]);
   }
@@ -2603,12 +2839,16 @@ Widget build(BuildContext context) {
         _gap(6),
       ]);
 
+  int _dermFindVer = 0; // bumped when the saved chart is loaded
+  bool? _dermFindFlip; // null = default (open on tablet, folded on phone)
+  bool get _dermFindOpen => _dermFindFlip ?? (_isTablet || _newPatient);
+
   final _foldOpen = <String>{}; // cards the doctor flipped (see _foldBox)
 
   /// A card that folds away under its title (one line of what is in it while folded). Stays mounted, so nothing is lost.
   Widget _foldBox(String id, String title, String summary, Widget child) {
     // _foldOpen = cards the doctor flipped; the plan starts open on a tablet / window, the rest folded
-    final open = _foldOpen.contains(id) != (id == 'plan' && _isTablet);
+    final open = _foldOpen.contains(id) != ((id == 'plan' || id == 'dproc') && _isTablet);
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFE2E8F0))),
@@ -2811,6 +3051,12 @@ Widget build(BuildContext context) {
     mainAxisAlignment: MainAxisAlignment.spaceBetween,
     children: [
       _secLabel('Medicines', bare: true),
+      if (_visitRows.any((v) => '${v['med_lines'] ?? ''}'.isNotEmpty))
+        TextButton.icon(
+          onPressed: _showPrevMeds,
+          icon: const Icon(Icons.history_rounded, size: 16),
+          label: const Text('Previous medicines', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+        ),
       if (medLayoutDemo == 0) GestureDetector(
         onTap: _addMed,
         child: Container(
@@ -2841,6 +3087,7 @@ List<Widget> _buildMedCards(List<Medicine> medicines) {
         onDelete: () => _delMed(i),
         rebuild: () => setState(() {}),
         onMedicineAdded: (m) => _onNewMedicineAdded(_meds[i], m),
+        allergies: _history.allergies.toList(), pregnant: _pregnantNow, quickAreas: _isDerm,
       ),
     ),
   );
@@ -2886,16 +3133,25 @@ List<Widget> _buildMedCards(List<Medicine> medicines) {
     ]),
   )));
 
-  Widget _followUpCard() => _isDentist ? _dentistAdviceCard() : _generalFollowUpCard();
+  Widget _followUpCard() => _isDentist || _isDerm ? _dentistAdviceCard() : _generalFollowUpCard();
 
-  static const _adviceOptions = ['Warm salt-water rinse', 'Avoid hot food 24 h', 'Soft brush', "Don't chew on that side"];
+  Widget _dermProcedures() => !_isDerm ? const SizedBox.shrink() : _foldBox('dproc', 'Procedures', _plan.isEmpty ? '' : '${_plan.items.length} procedure${_plan.items.length == 1 ? '' : 's'} · ₹${_plan.estimate}',
+        Padding(padding: const EdgeInsets.only(bottom: 2),
+        child: DermProceduresCard(key: _dermProcKey, followDate: _followDate, onPickFollow: _pickDate,appointmentId: widget.appointmentId, plan: _plan, onChanged: () => setState(_syncPlan), patientId: widget.patientId, userType: widget.userTypeId, hasPendingPhotos: () => _dermPhotosKey.currentState?.hasPending ?? false, diagnosis: _derm.diagnosis, completed: _treatmentDone, onCompleted: (v) => setState(() => _treatmentDone = v))),
+      );
+
+  static const _dentalAdvice = ['Warm salt-water rinse', 'Avoid hot food 24 h', 'Soft brush', "Don't chew on that side"];
+  static const _dermAdvice = ['Sunscreen daily', "Don't pick or squeeze", 'No scrub 48 h after peel', 'Oil-free moisturiser'];
+  List<String> get _adviceOptions => _isDerm ? _dermAdvice : _dentalAdvice;
   final Set<String> _adviceChips = {};
 
   /// Dentist: advice chips (written into [_advCtrl]), next visit in 3 / 7 days or a picked date, then Preview / WhatsApp.
   Widget _dentistAdviceCard() {
     DateTime day(int n) { final t = DateTime.now().add(Duration(days: n)); return DateTime(t.year, t.month, t.day); }
     bool isIn(int n) => _followDate != null && DateUtils.isSameDay(_followDate, day(n));
-    final picked = _followDate != null && !isIn(3) && !isIn(7);
+    // dentist: next visit in 3 / 7 days; dermatologist: follow-up in 2 / 4 weeks
+    final (shortDays, longDays) = _isDerm ? (14, 28) : (3, 7);
+    final picked = _followDate != null && !isIn(shortDays) && !isIn(longDays);
     const teal = Color(0xFF0F7B6C);
     Widget pill(String t, bool on, VoidCallback tap) => GestureDetector(
           onTap: tap,
@@ -2909,7 +3165,7 @@ List<Widget> _buildMedCards(List<Medicine> medicines) {
           ),
         );
     return _card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('Advice to patient', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)), _gap(12),
+      Text(_isDerm ? 'Advice & follow-up' : 'Advice to patient', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)), _gap(12),
       Wrap(spacing: 8, runSpacing: 8, children: [
         for (final a in _adviceOptions)
           pill(a, _adviceChips.contains(a), () => setState(() {
@@ -2917,10 +3173,10 @@ List<Widget> _buildMedCards(List<Medicine> medicines) {
             _advCtrl.text = _adviceOptions.where(_adviceChips.contains).join(', ');
           })),
       ]), _gap(14),
-      const Text('NEXT VISIT', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF718096), letterSpacing: .4)), _gap(8),
+      Text(_isDerm ? 'FOLLOW-UP' : 'NEXT VISIT', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF718096), letterSpacing: .4)), _gap(8),
       Wrap(spacing: 8, runSpacing: 8, children: [
-        pill('3 days', isIn(3), () => _pickDate(preset: day(3))),
-        pill('7 days', isIn(7), () => _pickDate(preset: day(7))),
+        pill(_isDerm ? '2 wk' : '3 days', isIn(shortDays), () => _pickDate(preset: day(shortDays))),
+        pill(_isDerm ? '4 wk' : '7 days', isIn(longDays), () => _pickDate(preset: day(longDays))),
         pill(picked ? DateFormat('d MMM').format(_followDate!) : 'Pick date', picked, _pickDate),
       ]),
     ]));
@@ -2985,7 +3241,7 @@ List<Widget> _buildMedCards(List<Medicine> medicines) {
           child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (_twoPages) ...[ // second screen: back to the history, no Skip any more
             OutlinedButton(
-              onPressed: isLoading ? null : () => setState(() => _page = 0),
+              onPressed: isLoading ? null : () => _goPage(0),
               style: OutlinedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)), padding: const EdgeInsets.symmetric(horizontal: 12)),
               child: const Icon(Icons.arrow_back_rounded),
             ),
@@ -3086,11 +3342,14 @@ class _MedCard extends StatefulWidget {
   final VoidCallback onDelete;
   final VoidCallback rebuild;
   final ValueChanged<Medicine> onMedicineAdded;
+  final List<String> allergies; // recorded allergies: a clashing medicine gets a red warning
+  final bool pregnant;
+  final bool quickAreas; // dermatologist: Face / Scalp / Body chips under Apply Area
 
   const _MedCard({
     required this.index, required this.entry, required this.medicines,
     required this.stock, required this.onDelete, required this.rebuild,
-    required this.onMedicineAdded,
+    required this.onMedicineAdded, this.allergies = const [], this.pregnant = false, this.quickAreas = false,
   });
 
   @override
@@ -3224,6 +3483,16 @@ void _onTypeChange(MedicineType t) {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         _header(tc),
+        if (drugWarning(e.selectedName ?? e.searchText, allergies: widget.allergies, pregnant: widget.pregnant) case final w?)
+          Container(
+            width: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            color: const Color(0xFFFDE8E8),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Icon(Icons.warning_amber_rounded, size: 18, color: Color(0xFFC62828)),
+              const SizedBox(width: 8),
+              Expanded(child: Text(w, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFFC62828)))),
+            ]),
+          ),
         Padding(padding: const EdgeInsets.fromLTRB(12, 12, 12, 14), child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [_body(), if (e.medicineId != null) _supplySection()],
@@ -3449,6 +3718,20 @@ Widget _inhalersBody() => Column(crossAxisAlignment: CrossAxisAlignment.start, c
   Widget _lotionBody() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
     _nameSearch(), _gap(10),
     _txtField('Apply Area / Body Part', 'e.g. Scalp, Face', _areaCtrl, onChanged: (v) => e.lotionApplyArea = v),
+    if (widget.quickAreas) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 8, runSpacing: 6, children: [
+      for (final a in const ['Face', 'Scalp', 'Body', 'Hands', 'Feet', 'Lips', 'Nails'])
+        ChoiceChip(
+          label: Text(a, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+          selected: _areaCtrl.text.split(',').map((x) => x.trim()).contains(a),
+          visualDensity: VisualDensity.compact,
+          onSelected: (_) => setState(() {
+            final cur = _areaCtrl.text.split(',').map((x) => x.trim()).where((x) => x.isNotEmpty).toList();
+            cur.contains(a) ? cur.remove(a) : cur.add(a);
+            _areaCtrl.text = cur.join(', ');
+            e.lotionApplyArea = _areaCtrl.text;
+          }),
+        ),
+    ])),
     _gap(10), _dosagePicker(label: 'Application per slot'), _gap(10),
     _txtField('Duration', 'e.g. 7 days', _durCtrl, onChanged: _onDuration),
   ]);

@@ -1,6 +1,8 @@
 /// A dentist's clinical_notes are "Label: value" lines. The case sheet (history, findings) stays with the
 /// doctor; the patient's copy (PDF, prescription list) gets only this visit's details.
-const _caseLabels = {'Chief complaint', 'Medical history', 'Dental history', 'Findings', 'Treatment plan'};
+const _caseLabels = {'Chief complaint', 'Medical history', 'Dental history', 'Skin history', 'Findings', 'Treatment plan'};
+/// A dermatologist's lines are saved under their own names; they are read as the dentist's equivalents.
+const _dermLabels = {'Skin findings': 'Findings', 'Procedures': 'Treatment plan', 'Past medical history': 'Medical history'};
 const _visitLabels = {'Work details', 'Tooth no', 'Working length', 'Total amount', 'Treatment completed'};
 
 /// Visits of the running treatment (rows newest first): everything after the last one marked completed.
@@ -15,7 +17,9 @@ class SplitNotes {
   final List<(String, String)> caseSheet;
   /// Everything else (plain instructions of a non-dental doctor, or free text).
   final String other;
-  const SplitNotes(this.visit, this.caseSheet, this.other);
+  /// The notes came from a dermatologist's form (skin findings / procedures): the PDF shows Procedure, not the tooth columns.
+  final bool derm;
+  const SplitNotes(this.visit, this.caseSheet, this.other, {this.derm = false});
 
   /// True when the notes came from the dental form. An amount alone does not count: every doctor records it.
   bool get isDental => visit.any((v) => v.$1 != 'Amount') || caseSheet.isNotEmpty;
@@ -37,8 +41,10 @@ SplitNotes splitClinicalNotes(String notes) {
   final visit = <(String, String)>[];
   final caseSheet = <(String, String)>[];
   final other = <String>[];
+  var derm = false;
   for (final l in notes.split('\n')) {
-    final label = _label(l);
+    if (_dermLabels.containsKey(_label(l)) || _label(l) == 'Skin history') derm = true;
+    final label = _label(l) == null ? null : (_dermLabels[_label(l)] ?? _label(l));
     final value = label == null ? '' : l.substring(l.indexOf(':') + 1).trim();
     if (label != null && _caseLabels.contains(label)) {
       if (value.isNotEmpty) caseSheet.add((label, value));
@@ -48,7 +54,7 @@ SplitNotes splitClinicalNotes(String notes) {
       other.add(l.trim());
     }
   }
-  return SplitNotes(visit, caseSheet, other.join('\n'));
+  return SplitNotes(visit, caseSheet, other.join('\n'), derm: derm);
 }
 
 /// "26 Root canal treatment (Ongoing) 4000 paid 100; 16 Composite filling (Planned) 1000" →

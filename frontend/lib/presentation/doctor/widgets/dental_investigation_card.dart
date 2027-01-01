@@ -38,10 +38,11 @@ class DentalInvestigationCard extends StatefulWidget {
   final int reportCount;
   final List<MedicalReport> reports; // uploaded in this visit, listed under the button
   final ValueChanged<MedicalReport>? onOpenReport;
+  final ValueChanged<MedicalReport>? onDeleteReport; // removes a report uploaded by mistake (clinic uploads only)
   final VoidCallback onUpload;
   final VoidCallback onChanged;
   final bool bare; // inside a box that already has the title: no box, no title of its own
-  const DentalInvestigationCard({super.key, required this.data, required this.conditions, required this.onUpload, required this.onChanged, this.reportCount = 0, this.reports = const [], this.onOpenReport, this.bare = false});
+  const DentalInvestigationCard({super.key, required this.data, required this.conditions, required this.onUpload, required this.onChanged, this.reportCount = 0, this.reports = const [], this.onOpenReport, this.onDeleteReport, this.bare = false});
 
   @override
   State<DentalInvestigationCard> createState() => _DentalInvestigationCardState();
@@ -200,6 +201,8 @@ class _DentalInvestigationCardState extends State<DentalInvestigationCard> {
                   Text(r.hasSummary ? 'AI summary ready' : 'Saved · no AI summary',
                       style: const TextStyle(fontSize: 12, color: Color(0xFF718096))),
                 ])),
+                if (widget.onDeleteReport != null && !r.uploadedByPatient)
+                  InkWell(onTap: () => widget.onDeleteReport!(r), child: const Padding(padding: EdgeInsets.only(right: 8), child: Icon(Icons.delete_outline, size: 22, color: Color(0xFFD32F2F)))),
                 const Icon(Icons.chevron_right, color: Color(0xFFA0AEC0)),
               ]),
             ),
