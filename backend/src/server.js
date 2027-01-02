@@ -18,7 +18,7 @@ if (weakSecret) {
 // Demo (store-review) logins accept a fixed OTP; with the well-known default
 // anyone could sign in to the demo accounts.
 const { demoEnabled, demoOtp, DEFAULT_OTP } = require('./demo');
-const weakDemo = demoEnabled() && (demoOtp() === DEFAULT_OTP || demoOtp().length < 6);
+const weakDemo = demoEnabled() && process.env.ALLOW_DEFAULT_DEMO_OTP !== 'true' && (demoOtp() === DEFAULT_OTP || demoOtp().length < 6);
 if (weakDemo) {
   console.error('[startup] DEMO_ENABLED=true needs a non-default DEMO_OTP of 6+ digits.');
 }
